@@ -1,0 +1,91 @@
+# Deploy from a clean checkout
+
+This is the reading order for a **new deployment**, not a recipe that relies on
+the previous test environment. Keep the existing environment unchanged. Choose
+a new prefix, Terraform states, agent environment and app-registration names.
+Azure infrastructure and model calls are billable.
+
+## What goes where
+
+| Step | Guide | Result / checkpoint |
+|---|---|---|
+| 0. Tools and sign-in | Commands below | Explicit subscription/tenant; Python dependencies installed |
+| 1. Register Entra apps | [Registration](../lifecycle/README.md#new-entra-registrations-before-platform-settings) | New gateway/MCP/public-client IDs and explicit consent; no dependency on infrastructure or a running pod |
+| 2. Infrastructure | [Terraform](infrastructure.md) | Five states; two VNets; fresh AKS, managed PostgreSQL, private Foundry/ACR/Blob/Key Vault and APIM |
+| 3. Shared/dedicated platform | [Kubernetes](platform.md) | Newly built images, edited local overlays, Secrets and Ready pods |
+| 4. Delegated credential/platform | [Credential and user login](../lifecycle/README.md#delegated-credential-after-shared-platform) | Credential stored in private Key Vault, user profile bootstrapped, actual user authorization |
+| 5. Agents | [azd](../agents/README.md) | Hosted/prompt versions in the existing private project; runtime model/MCP authorization |
+| 6. Gateway registration | [Lifecycle](../lifecycle/registration/README.md) | Explicit agent URLs registered; rolled-out gateways; restricted consumer keys |
+| 7. End-to-end tests | [Consumers](consumers.md) | Model, actual Blob/identity, both Responses endpoints, blocking and async A2A |
+
+Entra app registration precedes infrastructure: APIM requires its own gateway
+API audience, and MCP requires its resource app ID. Service callers request
+`api://<gateway-app-id>/.default`; user callers request the gateway's delegated
+scope. Do not send an ARM/model/MCP token as a gateway caller token.
+The confidential OBO credential is a later explicit operation:
+first the shared platform provides private Key Vault connectivity; then bootstrap
+the delegated profile. Do not solve this dependency by copying old credentials.
+
+## 0. Prepare tools and authenticate
+
+Install Git, Azure CLI, Terraform, kubectl, kubelogin, Python, Docker (for the
+documented image flow), and Azure Developer CLI with the Foundry extensions.
+Use PowerShell 7 for the command examples. Run from the repository root unless
+a guide explicitly changes directory.
+The operator validation used Windows, PowerShell 7 and Python 3.12; container
+images use Python 3.13.
+
+```powershell
+git clone https://github.com/yelghali/foundry-apim-litellm.git
+Set-Location foundry-apim-litellm
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\Activate.ps1
+
+$tenant = "<tenant-id>"
+$subscription = "<subscription-id>"
+$prefix = "<new-short-lowercase-prefix>"
+az login --tenant $tenant
+az account set --subscription $subscription
+azd auth login --tenant-id $tenant
+azd extension install azure.ai.agents
+azd extension install azure.ai.projects
+az version
+terraform version
+kubectl version --client
+azd version
+azd extension list
+```
+
+Use the supported tool versions stated in the agent guide. Verify your
+subscription's hosted-agent preview region, model quota, AKS VM quota and
+PostgreSQL regional eligibility before applying. Azure subscription permissions,
+Entra app ownership and tenant consent permissions are **different** checks.
+Do not assume Subscription Owner grants tenant-wide consent.
+
+No example contains usable credentials. Keep state, local settings, TLS keys,
+consumer/admin keys and encrypted token caches under ignored `.local` or
+an approved private state/secret store. Never run commands that print all
+environment values, Kubernetes Secrets or sensitive Terraform outputs.
+
+## Finish each checkpoint
+
+Follow the linked guide completely before advancing. Preview manifests and
+Terraform/azd plans, then apply deliberately. Registration comes after agent
+publication; a valid consumer key comes after registration. Loading a UI or
+receiving a Task ID alone does not pass the end-to-end checks.
+
+For private data-plane operations use an approved VNet-connected runner, or
+the explicitly temporary [operator connection](private-operator.md). This is
+deployment connectivity, not a runtime auth adapter. Do not enable public
+Foundry, PostgreSQL or runtime registry access to work around it.
+
+## Reuse in another subscription or tenant
+
+Replace infrastructure inputs and model/region choices, create new app
+registrations and consent, build your images, and use the actual published
+agent URLs. Do not copy the validation deployment's identifiers or secret
+values. Each consumer example can be copied independently with its requirements;
+it requires no deployment scripts, Azure SDK, token cache or Kubernetes client.
+
+See the [validation receipt](validation.md) for measured coverage and limitations.

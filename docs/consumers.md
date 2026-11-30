@@ -117,6 +117,79 @@ results are failures, not successful job submissions. A nonzero process exit mea
 verification failed; the summary identifies the operation without printing secrets.
 These scripts make real billable model/agent calls when run against a live gateway.
 
+## Operator commands after a fresh deployment
+
+These commands explicitly acquire/read credentials **outside** the consumer
+scripts. Run from the repository root with its Python environment activated.
+First complete registration/key issuance for every profile; use distinct
+output files as below. Never substitute an administrative key.
+
+The service-profile smoke tests below obtain a real **app-only** token for
+this gateway API from the new shared FastMCP pod's workload identity. That
+identity is used as a convenient test caller only; it is not the LiteLLM
+identity whose backend claims the examples verify. An actual application
+obtains its own approved app-only/managed-identity caller token outside the
+cluster. Neither service example propagates the caller identity to backends.
+ARM, model and MCP tokens have the wrong audience and are rejected by APIM.
+
+Shared service:
+
+```powershell
+$c = Get-Content .local\infrastructure.json -Raw | ConvertFrom-Json
+$identity = Get-Content .local\identity.json -Raw | ConvertFrom-Json
+$callerScope = "api://$($identity.gateway.app_id)/.default"
+$env:GATEWAY_ENDPOINT = $c.profile_endpoints.shared
+$env:GATEWAY_ACCESS_TOKEN = kubectl --kubeconfig .local\kubeconfig -n gateway-shared `
+  exec deployment/fastmcp -- python -c "from azure.identity import WorkloadIdentityCredential;print(WorkloadIdentityCredential().get_token('$callerScope').token)"
+if ($LASTEXITCODE -ne 0) { throw "Caller token acquisition failed" }
+$env:LITELLM_VIRTUAL_KEY = [IO.File]::ReadAllText(
+  (Resolve-Path .local\consumer-shared.key).Path).Trim()
+$env:MCP_EXPECTED_CLIENT_ID = $c.aks.identities.litellm.client_id
+$env:MCP_EXPECTED_PRINCIPAL_ID = $c.aks.identities.litellm.principal_id
+python .\examples\shared_service.py
+```
+
+Dedicated service:
+
+```powershell
+$c = Get-Content .local\infrastructure.json -Raw | ConvertFrom-Json
+$identity = Get-Content .local\identity.json -Raw | ConvertFrom-Json
+$callerScope = "api://$($identity.gateway.app_id)/.default"
+$env:GATEWAY_ENDPOINT = $c.profile_endpoints.dedicated
+$env:GATEWAY_ACCESS_TOKEN = kubectl --kubeconfig .local\kubeconfig -n gateway-shared `
+  exec deployment/fastmcp -- python -c "from azure.identity import WorkloadIdentityCredential;print(WorkloadIdentityCredential().get_token('$callerScope').token)"
+if ($LASTEXITCODE -ne 0) { throw "Caller token acquisition failed" }
+$env:LITELLM_VIRTUAL_KEY = [IO.File]::ReadAllText(
+  (Resolve-Path .local\consumer-dedicated.key).Path).Trim()
+$env:MCP_EXPECTED_CLIENT_ID = $c.aks.identities.'litellm-dedicated'.client_id
+$env:MCP_EXPECTED_PRINCIPAL_ID = $c.aks.identities.'litellm-dedicated'.principal_id
+python .\examples\dedicated_service.py
+```
+
+Delegated user, **after** successful consent/device login using this deployment's
+new identity receipt and OS-encrypted cache:
+
+```powershell
+$c = Get-Content .local\infrastructure.json -Raw | ConvertFrom-Json
+$identity = Get-Content .local\identity.json -Raw | ConvertFrom-Json
+$env:GATEWAY_ENDPOINT = $c.profile_endpoints.user
+$env:GATEWAY_ACCESS_TOKEN = python -c "import json;from pathlib import Path;from lifecycle.entra_setup import cached_user_token;r=json.loads(Path('.local/identity.json').read_text(encoding='utf-8-sig'));print(cached_user_token(r,'.local/user-cache.bin'))"
+if ($LASTEXITCODE -ne 0) { throw "Actual user token unavailable; no fallback" }
+$env:LITELLM_VIRTUAL_KEY = [IO.File]::ReadAllText(
+  (Resolve-Path .local\consumer-user.key).Path).Trim()
+$env:MCP_EXPECTED_USER_ID = $identity.permitted_user_object_ids[0]
+$env:GATEWAY_OBO_CLIENT_ID = $identity.gateway.app_id
+python .\examples\delegated_user.py
+```
+
+To focus on the hosted agent, keep one profile's endpoint/token/consumer key
+variables and run the two hosted-only scripts shown earlier. They need no MCP
+identity variables. Clear credential environment variables when finished:
+
+```powershell
+Remove-Item Env:GATEWAY_ACCESS_TOKEN,Env:LITELLM_VIRTUAL_KEY -ErrorAction SilentlyContinue
+```
+
 ## Offline regression tests
 
 ```powershell

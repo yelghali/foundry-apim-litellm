@@ -1,10 +1,10 @@
 variable "allow_lab_management_audience" {
-  description = "Explicit demo-only opt-in for service callers using management-audience tokens. Never enable in production."
+  description = "Legacy lab compatibility only, not a recommended service-caller default. Normal callers must request the gateway API audience; never enable this in production."
   type        = bool
   default     = false
 }
 variable "profiles" {
-  description = "Explicit API paths, backend IPs and caller audiences; empty means no public APIs."
+  description = "Explicit API paths, backend IPs and actual gateway API token audiences (app GUID for v2 tokens, not ARM). No default audience; empty means no public APIs."
   type = map(object({
     path           = string
     backend_ip     = string
@@ -71,13 +71,14 @@ resource "azurerm_api_management_api_policy" "profile" {
   api_name            = azurerm_api_management_api.profile[each.key].name
   api_management_name = azurerm_api_management.gateway.name
   resource_group_name = azurerm_resource_group.apim.name
-  xml_content = templatefile("${path.module}/profile-policy.xml.tftpl", {
+  # Match Azure's rawxml serialization without ignoring actual policy changes.
+  xml_content = replace(chomp(templatefile("${path.module}/profile-policy.xml.tftpl", {
     tenant_id      = var.tenant_id
     audiences      = sort(tolist(each.value.audiences))
     delegated_user = each.value.delegated_user
     path           = each.value.path
     backend_id     = azurerm_api_management_backend.profile[each.key].name
-  })
+  })), "/condition='([^']*)'/", "condition=\"$1\"")
 }
 output "profile_endpoints" {
   value = { for k, v in var.profiles : k => "${azurerm_api_management.gateway.gateway_url}/${v.path}" }

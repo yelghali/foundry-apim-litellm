@@ -14,10 +14,13 @@ APIM and reserved internal IP addresses. This directory owns Kubernetes only.
 | `platform/overlays/delegated-user` | `gateway-user` | Model workload identity; delegated MCP/agents |
 
 Every namespace has ServiceAccounts `litellm`, `fastmcp`, `blob-seed`. Federate
-each exact `system:serviceaccount:<namespace>:<name>` with its own Azure identity;
+each exact `system:serviceaccount:<namespace>:<name>` with its intended Azure identity;
 do not reuse the reader identity for the seed writer. A dedicated profile needs
-its own gateway identity, DB/database role, admin key, ILB IP and consumer keys.
+its own gateway identity, database, admin key, ILB IP and consumer keys.
 The three profiles may coexist. No default namespace is assumed.
+The demonstration infrastructure uses one migration administrator across those
+separate databases; it does **not** isolate database privileges between profiles.
+Production requires separate migration/runtime roles and per-profile grants.
 
 Committed overlays use **settings.env.example** with placeholders and therefore
 render without any ignored files. Do not deploy those placeholders. Copy
@@ -63,7 +66,7 @@ Authorization is the original delegated user assertion where required.
 
 ## Secret and TLS prerequisites
 
-Before deploying, parent lifecycle/bootstrap tooling must create these Secrets
+Before deploying, create these Secrets using the explicit bootstrap command below
 in the selected namespace (or supply equivalent Secret synchronization from
 Key Vault through Secrets Store CSI). No secret values belong in this repo:
 
@@ -113,26 +116,156 @@ verification in Python, Azure clients, or upstream Foundry/model connections.
 
 ## Build, apply, wait (operator)
 
-Run ACR builds from the repository root with an explicit Azure subscription:
+Prerequisites: the five infrastructure roots in [`infrastructure.md`](infrastructure.md)
+have been applied to **new resources**, `infra\export-contract.ps1` has written
+`.local\infrastructure.json` and `.local\kubeconfig`, and the selected namespaces'
+three workload identities have federated credentials and scoped data permissions.
+Install the root `requirements-dev.txt` into the checkout's `.venv` and activate it.
+Put `az`, `terraform`, `kubectl` (with Kustomize), and `kubelogin` on `PATH`;
+authenticate the operator to the intended subscription. Create the MCP application
+before configuring its scope/audience and the gateway managed-identity allowlists
+for service MCP. See [`lifecycle`](../lifecycle/README.md) for the application
+and delegated credential steps. No hosted or prompt agent is required at this stage.
+
+The target runtime ACR is private. Build in a **new temporary bootstrap registry**,
+then import using Azure's trusted-service path; never enable public access on the
+runtime ACR, PostgreSQL, or Foundry. Run from the repository root. Choose a globally
+unique bootstrap registry name, a new resource group, and a fresh immutable build tag:
 
 ```powershell
+$subscription = '<subscription-id>'
+$buildResourceGroup = '<new-prefix>-build'
+$buildRegistry = '<new-globally-unique-acr-name>'
+$location = '<region>'
+$tag = '<fresh-build-tag>'
+$infra = Get-Content .local\infrastructure.json -Raw | ConvertFrom-Json
+$runtimeLogin = $infra.foundry.registry_login_server
+$runtimeRegistry = $runtimeLogin.Split('.')[0]
+az account set --subscription $subscription
+az group create --subscription $subscription -n $buildResourceGroup -l $location -o none
+az acr create --subscription $subscription -g $buildResourceGroup -n $buildRegistry --sku Basic --admin-enabled false -o none
 $context = '.local\platform-image-context'
 New-Item -ItemType Directory -Force "$context\extensions","$context\images" | Out-Null
 Copy-Item extensions\*.py "$context\extensions"
 Copy-Item images\Dockerfile.*,images\requirements-*.txt "$context\images"
-az acr build --subscription <subscription-id> --registry <acr-name> --image gateway:newdemo-20261130c --file images\Dockerfile.litellm $context
-az acr build --subscription <subscription-id> --registry <acr-name> --image fastmcp:newdemo-20261130a --file images\Dockerfile.fastmcp $context
+az acr build --subscription $subscription --registry $buildRegistry --image "gateway:$tag" --file images\Dockerfile.litellm $context
+if ($LASTEXITCODE) { throw 'Gateway image build failed' }
+az acr build --subscription $subscription --registry $buildRegistry --image "fastmcp:$tag" --file images\Dockerfile.fastmcp $context
+if ($LASTEXITCODE) { throw 'FastMCP image build failed' }
+# Import by digest, not a mutable source tag; no Docker login/admin password needed.
+$gatewayDigest = az acr repository show --subscription $subscription -n $buildRegistry --image "gateway:$tag" --query digest -o tsv
+$mcpDigest = az acr repository show --subscription $subscription -n $buildRegistry --image "fastmcp:$tag" --query digest -o tsv
+$buildId = az acr show --subscription $subscription -n $buildRegistry --query id -o tsv
+az acr import --subscription $subscription -n $runtimeRegistry --registry $buildId --source "gateway@$gatewayDigest" --image "gateway:$tag"
+if ($LASTEXITCODE) { throw 'Gateway import failed' }
+az acr import --subscription $subscription -n $runtimeRegistry --registry $buildId --source "fastmcp@$mcpDigest" --image "fastmcp:$tag"
+if ($LASTEXITCODE) { throw 'FastMCP import failed' }
 Remove-Item -Recurse -Force $context
-kubectl kustomize .local\shared-live
-python scripts\bootstrap_platform_secrets.py --profile shared --context <new-AKS-context>
-kubectl --kubeconfig .local\kubeconfig apply -k .local\shared-live
-.\platform\wait-ready.ps1 -Profile shared-service
 ```
 
 The whitelist build context intentionally excludes `.local` Terraform state,
 credentials and TLS keys; never upload the entire live checkout as ACR context.
-Images may be built in a bootstrap registry and imported into the new private
-registry through `az acr import`, without enabling public access on the latter.
+Import requires the operator's ACR import permissions, source pull permission, and
+trusted services enabled on the private runtime registry. Inspect each native
+command's exit code; an unsuccessful build/import is not a deployable image.
+Only delete the temporary build resource group after **all** images (including
+any separately built hosted agent) have been imported successfully.
+
+Construct one plain local overlay per profile:
+
+```powershell
+New-Item -ItemType Directory -Force .local\shared-live,.local\dedicated-live,.local\user-live | Out-Null
+Copy-Item platform\live-overlay.example.yaml .local\shared-live\kustomization.yaml
+Copy-Item platform\live-overlay.example.yaml .local\dedicated-live\kustomization.yaml
+Copy-Item platform\live-overlay.example.yaml .local\user-live\kustomization.yaml
+Copy-Item platform\overlays\shared-service\settings.env.example .local\shared-live\settings.env
+Copy-Item platform\overlays\dedicated-service\settings.env.example .local\dedicated-live\settings.env
+Copy-Item platform\overlays\delegated-user\settings.env.example .local\user-live\settings.env
+Copy-Item platform\overlays\delegated-user\litellm-config.yaml .local\user-live\litellm-config.yaml
+```
+
+In the three local `kustomization.yaml` files, respectively:
+
+| Local directory | `namespace` | `resources[0]` |
+|---|---|---|
+| `.local\shared-live` | `gateway-shared` | `../../platform/overlays/shared-service` |
+| `.local\dedicated-live` | `gateway-dedicated` | `../../platform/overlays/dedicated-service` |
+| `.local\user-live` | `gateway-user` | `../../platform/overlays/delegated-user` |
+
+Keep the settings component and both merge generators. Change both image
+`newName` fields to `$runtimeLogin/gateway` and `$runtimeLogin/fastmcp` (literal
+resolved values, not PowerShell expressions) and both `newTag` fields to `$tag`.
+Fill **every** `REPLACE_` value in the local settings files from the fresh
+infrastructure/application outputs listed above. Replace the documentation CIDR
+as well. The `MCP_ALLOWED_*` values differ by profile: shared/dedicated use their
+own gateway identity; user uses the confidential OBO app and approved users.
+
+Exact nonsecret output mapping (load `$identity` from `.local\identity.json`):
+
+| Settings | Fresh source |
+|---|---|
+| `TENANT_ID`, `OBO_TENANT_ID` | Tenant used for the new Terraform/app registrations |
+| Shared/user `LITELLM_CLIENT_ID` | `$infra.aks.identities.litellm.client_id` |
+| Dedicated `LITELLM_CLIENT_ID` | `$infra.aks.identities.'litellm-dedicated'.client_id` |
+| `FASTMCP_CLIENT_ID` | `$infra.aks.identities.fastmcp.client_id` |
+| `BLOB_SEED_CLIENT_ID` | `$infra.aks.identities.'blob-seed'.client_id` |
+| Service `MCP_ALLOWED_CLIENT_IDS` / `MCP_ALLOWED_PRINCIPAL_IDS` | Matching gateway identity's `client_id` / `principal_id` |
+| `INTERNAL_LB_IP` | `$infra.network.litellm_private_ips.shared`, `.dedicated`, or `.user` |
+| `AZURE_API_BASE` / `AZURE_MODEL` | `$infra.foundry.model_endpoint` / `azure/` + `$infra.foundry.model_deployment` |
+| `BLOB_ACCOUNT_URL` / `BLOB_CONTAINER` | `$infra.data.blob_account_url` / `$infra.data.blob_container` |
+| `MCP_TOKEN_SCOPE` / `MCP_TOKEN_AUDIENCE` | `api://` + `$identity.mcp.app_id` + `/.default` / `$identity.mcp.app_id` (new v2 resource) |
+| `OBO_CLIENT_ID`, `OBO_INPUT_AUDIENCE`, delegated `MCP_ALLOWED_CLIENT_IDS` | `$identity.gateway.app_id` |
+| `OBO_ALLOWED_CLIENT_IDS` | New public test-client application ID from the identity receipt |
+| `OBO_ALLOWED_PRINCIPAL_IDS`, delegated `MCP_ALLOWED_PRINCIPAL_IDS` | Explicitly approved user's Entra object ID |
+
+Get the actual source subnet instead of guessing its CIDR:
+
+```powershell
+az network vnet subnet show --ids $infra.network.subnet_ids.apim --query "addressPrefixes[0] || addressPrefix" -o tsv
+# Put this value in APIM_SUBNET_CIDR in all three settings files.
+```
+
+The supplied Terraform intentionally shares the reader and seed identities across
+namespaces, while keeping writer separate from reader and dedicated gateway
+separate from shared/user gateway. `FASTMCP_URL`, `GATEWAY_NAMESPACE`, profile
+name, model alias/version, scope names, and identity/auth modes are already
+explicit in each profile's sample; retain those unless deliberately redesigning
+that profile.
+
+Only in `.local\user-live\kustomization.yaml`, append this third entry to the
+existing `configMapGenerator` list:
+
+```yaml
+  - name: litellm-config
+    behavior: replace
+    files:
+      - config.yaml=litellm-config.yaml
+```
+
+Edit `.local\user-live\litellm-config.yaml`: replace `REPLACE_TENANT_ID` in the
+token endpoint and `REPLACE_MCP_APP_ID` in the scope with the newly registered
+MCP application's values. Do not edit the committed base or enable registration
+components yet. Validate the final merged inputs, including annotations and
+the embedded LiteLLM config, before applying:
+
+```powershell
+kubectl --kubeconfig .local\kubeconfig config current-context
+$aksContext = '<exact-new-context-from-command-above>'
+kubectl kustomize .local\shared-live
+kubectl kustomize .local\dedicated-live
+kubectl kustomize .local\user-live
+# None of these rendered outputs may contain REPLACE_ or 192.0.2.0/24.
+python scripts\bootstrap_platform_secrets.py --profile shared --context $aksContext --admin-key-file .local\shared-admin-key
+kubectl --kubeconfig .local\kubeconfig --context $aksContext apply -k .local\shared-live
+.\platform\wait-ready.ps1 -Profile shared-service
+python scripts\bootstrap_platform_secrets.py --profile dedicated --context $aksContext --admin-key-file .local\dedicated-admin-key
+kubectl --kubeconfig .local\kubeconfig --context $aksContext apply -k .local\dedicated-live
+.\platform\wait-ready.ps1 -Profile dedicated-service
+# Create the delegated app credential using lifecycle first; this file is new and private.
+python scripts\bootstrap_platform_secrets.py --profile user --context $aksContext --obo-client-secret-file .local\obo-client-secret --admin-key-file .local\user-admin-key
+kubectl --kubeconfig .local\kubeconfig --context $aksContext apply -k .local\user-live
+.\platform\wait-ready.ps1 -Profile delegated-user
+```
 
 The readiness helper uses only kubectl. No commands here provision agent
 versions. LiteLLM migrates the supplied managed database during startup. APIM
@@ -149,12 +282,25 @@ five seconds; APIM can reuse an idle backend TLS connection after that window,
 causing a transport-generated 500 before a request reaches the application.
 Do not conceal this with retries on agent POSTs.
 
-Use native key administration only through the parent's private operator tunnel:
+Open an explicit private operator tunnel (keep this command in a separate terminal):
+
+```powershell
+kubectl --kubeconfig .local\kubeconfig --context $aksContext -n gateway-shared port-forward service/litellm 4443:443 --address 127.0.0.1
+```
+
+Use `https://localhost:4443`, trusting
+`.local\tls\gateway-shared\tls.crt` explicitly. Repeat using the appropriate
+namespace, a different local port, and its own certificate for other profiles.
+Use native key administration only through this private operator tunnel:
 admin header `x-litellm-api-key`, agent catalog `/v1/agents`, native key generation
 `/key/generate`. Create least-privilege model, MCP and agent object permissions;
 agent registration alone never grants access. Do not expose administration through
 public APIM. Database credentials, stable admin key, and consumer issuance are
 separate post-infrastructure bootstrap concerns.
+If restricting native keys with `allowed_routes`, enumerate the actual consumer
+paths: `/v1/chat/completions` and `/chat/completions` are distinct route grants
+in this pin. Granting only the unversioned path returns 403 for `/v1/...`.
+The native `mcp_routes`/`agent_routes` groups are separate from model-route grants.
 
 ## Phase 4: declarative agent registration
 
@@ -165,57 +311,15 @@ render from a clean checkout and are applied/restarted only after agent deployme
 
 Initial `platform/base/litellm-config.yaml` is a complete, agent-free LiteLLM
 config (`model_list` plus `mcp_servers`). It boots before any agent exists.
-After azd publishes **demo-hosted** and **demo-prompt**, use the native
-`platform/components/registered-agents` component for service profiles, or
-`platform/components/registered-agents-delegated` for delegated users. Each
-replaces the full `litellm-config` ConfigMap file, rather than trying to merge
-embedded YAML. Edit its two literal `agent_card_params.url` placeholders to the
-published endpoints; the pinned agent loader does not reliably expand URL
-environment references. Add that component path to the selected overlay's
-`components` list. For environment-local URLs, copy the component's two files
-into `.local/<profile>-registry`, edit that copy, and reference it as
-`../<profile>-registry` from the local live overlay. Keep the unregistered base
-unchanged. The component adds
-native `agents` entries named **hosted** and **prompt** and corresponding
-`model_list` entries named **hosted-agent-responses** and
-**prompt-agent-responses**. These produce `/a2a/hosted` and `/a2a/prompt`.
-There is no undocumented YAML include or dynamic agent discovery dependency.
-
-Add these environment settings to the ignored live overlay's `settings.env`:
-
-* `FOUNDRY_HOSTED_A2A_URL`, `FOUNDRY_PROMPT_A2A_URL`: published agent endpoints
-  ending `/protocols/a2a`.
-* `FOUNDRY_HOSTED_RESPONSES_BASE`, `FOUNDRY_PROMPT_RESPONSES_BASE`: published
-  OpenAI-compatible base URLs **without `/responses`**. Preserve the exact
-  published endpoint; do not infer one agent kind's endpoint from another.
-* `PROMPT_AGENT_RESPONSES_MODEL=openai/<model-deployment>` matching the prompt
-  agent's actual deployment.
-
-The A2A environment endpoints must exactly match the literal registered URLs so
-the scoped compatibility hook recognizes the correct targets. The delegated
-registration component also needs its MCP tenant and scope placeholders edited.
-
-Service A2A entries use native `litellm_params`:
-`tenant_id: os.environ/AZURE_TENANT_ID`,
-`client_id: os.environ/AZURE_CLIENT_ID`,
-`azure_ad_token: oidc/azure/api://AzureADTokenExchange`,
-`azure_scope: https://ai.azure.com/.default`, and
-`agent_card_path: agentCard/v1.0`. Set static header `a2a-version: "1.0"`,
-the correct card URL and v1.0 capabilities/skills. Delegated entries instead
-set `extra_headers: [Authorization]` and
-`litellm_params: {foundry_user_obo: true, agent_card_path: agentCard/v1.0}`:
-they must not contain a workload token fallback.
-
-Responses model entries use `openai/<published-model-or-agent-name>` with their
-fixed published `api_base` and `drop_params: true` in `litellm_params`; the custom
-callback supplies the token and enforces the registered destination. Parent
-lifecycle owns the exact published agent reference/body shape, including the
-prompt agent's reference accepted by its published Responses protocol.
-Prefer the published `/agents/<name>/endpoint/protocols/openai` bases for both
-agents; they do not require broad project-level Responses inference permission.
-Published agent Responses upstream `api-version` is pinned to **2025-11-15-preview**.
-Project `/openai/v1/responses` must not receive `api-version`; the scoped hook
-removes it for the configured prompt-project target only.
+After both agents have been published, follow the canonical
+[`lifecycle/registration` local-component procedure](../lifecycle/registration/README.md#keep-environment-values-local).
+Copy all **three** files from its `components/service` or `components/delegated`
+directory, including `settings.env.example`, into the ignored local registry
+component. That component supplies the complete replacement LiteLLM config and
+matching published endpoint environment values. There is only one registry
+source in this repository; no duplicate platform registration component exists.
+Keep the initial agent-free base unchanged. Do not register placeholders or
+provision agents from a gateway startup hook.
 
 Re-apply the selected overlay and explicitly restart `deployment/litellm` after
 editing ConfigMap data; stable ConfigMap names do not trigger pod restarts.
@@ -245,25 +349,56 @@ delegated MCP Entra OBO/token-exchange. No auth sidecars.
 
 Custom (packaged in `images/Dockerfile.litellm`, visible startup-hook env in YAML):
 
-* `request_policy.py`: capture original body and bearer in nonlogged secret
-  fields before LiteLLM sanitizes them; deny caller backend/credential overrides.
-  Expand only administrator MCP URL/OAuth environment references missing from
-  the pinned loader, without changing its native delegated exchange.
-* `mcp_workload.py`: **custom** scoped HTTP authentication for service MCP only,
-  using WorkloadIdentityCredential; not claimed as native MCP workload auth.
-* `foundry_a2a.py`: scoped `tasks/get` to `GetTask` compatibility for configured
-  Foundry endpoints; explicit custom user OBO without workload fallback.
-* `agent_responses.py`: fixed registered Responses URL/version and token
-  attachment; explicit custom delegated OBO for agent Responses.
-* `identity.py`/`obo.py`: tenant/signature/audience/client/principal/scope
-  verification and bounded per-assertion OBO caching.
-* `launch.py`: validate external durable secrets, then exec native LiteLLM.
+| Extension | Exact activation | Native function/event patched or used | Purpose |
+|---|---|---|---|
+| `request_policy.py` | `litellm_settings.callbacks: [request_policy.policy]` in the LiteLLM config | `RegisteredBackendPolicy.async_pre_call_hook`; importing its singleton wraps `litellm.proxy.litellm_pre_call_utils.add_litellm_data_to_request` and its already-imported `common_request_processing` alias | Capture the original body/bearer in nonlogged `secret_fields`; reject caller destination/credential overrides after native key auth; invoke Responses authentication for fixed agent aliases. |
+| `request_policy.py` | `LITELLM_WORKER_STARTUP_HOOKS` includes `request_policy:install_mcp_env_resolution` | `global_mcp_server_manager.load_servers_from_config` | Expand only administrator-configured MCP URL/client/secret environment references missing from the pinned loader; leave native delegated MCP exchange intact. |
+| `mcp_workload.py` | Service profiles' `LITELLM_WORKER_STARTUP_HOOKS` includes `mcp_workload:install`; delegated overlay explicitly omits it | `litellm.mcp_client.client.MCPClient.__init__`, supplying instance-scoped `resolved_auth` | **Custom**, not native MCP workload auth: attach a workload token only to the exact namespace-local MCP URL. |
+| `foundry_a2a.py` | `LITELLM_WORKER_STARTUP_HOOKS` includes `foundry_a2a:install`; target envs `FOUNDRY_HOSTED_A2A_URL` / `FOUNDRY_PROMPT_A2A_URL` | `litellm.proxy.agent_endpoints.a2a_endpoints._forward_jsonrpc`; delegated mode also wraps `_resolve_backend_auth` for `litellm_params.foundry_user_obo: true` | Correct `tasks/get` to Foundry `GetTask` only for configured targets; custom delegated A2A OBO without workload fallback. Service A2A authentication remains native OIDC. |
+| `agent_responses.py` | `LITELLM_WORKER_STARTUP_HOOKS` includes `agent_responses:install`; `request_policy.policy` calls `authenticate` for the two fixed aliases | `litellm.llms.openai.responses.transformation.OpenAIResponsesAPIConfig.get_complete_url`; native pre-call callback data | Pin published endpoint API version and backend token/destination; custom delegated Responses OBO when selected. |
+| `identity.py` | Imported by workload/Responses/OBO hooks and FastMCP; `IDENTITY_MODE`, `TENANT_ID`, `MCP_*`, `OBO_*` settings | No LiteLLM patch; Azure Identity and signed Entra JWT verification | Enforce tenant, issuer, audience, allowed client/principal and delegated scopes; select workload credentials explicitly. |
+| `obo.py` | Called by delegated A2A/Responses hooks; `AUTHENTICATION_SCENARIO=delegated-user`, `OBO_*`, `OBO_CLIENT_SECRET` | No native MCP replacement; custom `OnBehalfOf.get_token` | Validate the original assertion and cache exchanges per assertion/scope; never fall back to workload identity. |
+| `launch.py` | Dockerfile `ENTRYPOINT ["python", "/app/extensions/launch.py"]`; native workload `args` specify config/TLS/keepalive | `os.execvp("litellm", ...)` | Validate durable credentials, load a delegated secret file if needed, then start native LiteLLM/migrations. |
+| `fastmcp_server.py` | FastMCP image `CMD ["python", "fastmcp_server.py"]`; `MCP_AUTH_MODE`, `MCP_*`, Blob settings | No LiteLLM patch; FastMCP `TokenVerifier` and server lifespan | Expose authenticated read-only Blob tools using the independent reader workload identity. |
+| `blob_seed.py` | Kubernetes Job `blob-seed`, `command: [python, /app/extensions/blob_seed.py]`, ServiceAccount `blob-seed` | No LiteLLM patch | Seed one verification blob using a separate writer workload identity. |
+
+The startup-hook environment is in `platform/base/workloads.yaml`; the delegated
+overlay replaces its value to remove service MCP authentication. LiteLLM config
+callbacks are in the base/delegated config and preserved by the canonical
+registration components. Agent-target hooks are inert until actual endpoints
+are configured; none provisions agents.
 
 `images/Dockerfile.fastmcp` packages `fastmcp_server.py` (read-only container-scoped
 Blob tools) and `blob_seed.py` (one seed blob using a separate writer identity).
-All code is self-contained; no imports from the former demo repository.
+All runtime code is self-contained in this checkout's `extensions` directory.
 
 Focused offline checks: `python -m pytest tests/test_extensions*.py -q`.
 Pinned native schema checks skip when the local environment does not contain
-LiteLLM 1.110.2; run them in the gateway image before production promotion.
+LiteLLM 1.110.2. Verify the actual deployed image, not a local mock:
+
+```powershell
+@'
+from importlib.metadata import version
+from litellm.proxy._types import GenerateKeyRequest
+from litellm.types.mcp_server.mcp_server_manager import MCPServer
+assert version("litellm") == "1.110.2"
+key = GenerateKeyRequest.model_validate({
+    "models": ["enterprise-chat"], "allowed_routes": ["/chat/completions", "/v1/chat/completions", "mcp_routes", "agent_routes"],
+    "object_permission": {"mcp_servers": ["blob-id"], "agents": ["hosted-id", "prompt-id"]},
+})
+assert key.object_permission.mcp_servers == ["blob-id"]
+assert key.object_permission.agents == ["hosted-id", "prompt-id"]
+server = MCPServer.model_validate({
+    "server_id": "blob-id", "name": "blob", "server_name": "blob",
+    "url": "http://fastmcp.gateway-user.svc.cluster.local:8000/mcp", "transport": "http",
+    "auth_type": "oauth2_token_exchange", "token_exchange_profile": "entra_obo",
+    "token_exchange_endpoint": "https://login.microsoftonline.com/tenant/oauth2/v2.0/token",
+    "client_id": "schema-only", "client_secret": "schema-only", "scopes": ["api://mcp/.default"],
+    "allow_all_keys": False,
+})
+assert server.token_exchange_profile == "entra_obo" and not server.allow_all_keys
+print("PASS deployed LiteLLM 1.110.2 key permissions and native MCP OBO schema")
+'@ | kubectl --kubeconfig .local\kubeconfig -n gateway-shared exec -i deployment/litellm -- /app/.venv/bin/python -
+```
+
 Rendering checks are `kubectl kustomize platform\overlays\<profile>`, not Python.

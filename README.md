@@ -49,6 +49,11 @@ steps, not hidden provisioning hooks.
 
 ## Before starting
 
+**New deployment:** start with the [from-scratch walkthrough](docs/deploy-from-scratch.md).
+It links the exact commands in dependency order, including new Entra app
+registrations and consent. The sections below explain ownership; they are not
+a shortcut for deploying unedited example manifests.
+
 - Azure subscription, permissions to create resources/roles and available
   model/AKS/PostgreSQL/APIM capacity.
 - Hosted agent preview enabled in a supported region for your subscription.
@@ -59,6 +64,9 @@ steps, not hidden provisioning hooks.
 Use your own reviewed variables; do not copy live subscription identifiers
 from a validation receipt. Terraform states and credentials belong in ignored
 `.local/` or an approved remote backend, never Git.
+Create the gateway/MCP Entra resource registrations before Terraform so APIM
+receives its own gateway API audience. Credential creation in private Key Vault
+is a separate later operation after the shared platform is Ready.
 
 ## 1. Terraform
 
@@ -71,7 +79,7 @@ terraform -chdir=infra\network init
 terraform -chdir=infra\network plan -var-file=..\..\.local\network.tfvars.json
 terraform -chdir=infra\network apply -var-file=..\..\.local\network.tfvars.json
 
-# Repeat init/plan/apply for infra/aks, infra/data, infra/foundry and infra/apim.
+# Continue with the exact input/output steps in docs/infrastructure.md.
 # Review every plan. No wrapper auto-approves destructive state migration.
 ```
 
@@ -81,13 +89,16 @@ LiteLLM address**, not a fabricated public URL.
 
 ## 2. Kubernetes platform
 
-Edit the clearly marked settings/overlay values with Terraform outputs, build
+Create the [Entra registrations](lifecycle/README.md#new-entra-registrations-before-platform-settings)
+before filling MCP authentication settings. Then edit the clearly marked
+settings/overlay values with Terraform outputs, build
 the gateway/FastMCP images, create the documented secrets through Key Vault/
 the explicit operator step, then inspect and apply native YAML:
 
 ```powershell
-kubectl kustomize platform/overlays/shared-service
-kubectl apply -k platform/overlays/shared-service
+# After copying/editing your ignored live overlay and bootstrapping its Secrets:
+kubectl kustomize .local\shared-live
+kubectl --kubeconfig .local\kubeconfig apply -k .local\shared-live
 ```
 
 Read [platform deployment](docs/platform.md). Managed PostgreSQL requires

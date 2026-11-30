@@ -82,6 +82,35 @@ def test_failed_external_command_never_repeats_secret_diagnostics(bootstrap, mon
     assert "sensitive-token" not in str(error.value)
 
 
+@pytest.mark.parametrize("query", ["", "?sslmode=disable", "?sslmode=prefer", "?sslmode=require&sslmode=disable"])
+def test_secret_bootstrap_rejects_database_without_required_tls(bootstrap, monkeypatch, query):
+    contract = {
+        "deployment_status": {"aks": "applied", "data": "applied"},
+        "data": {"postgres_fqdn": "new.postgres.database.azure.com"},
+    }
+    values = {
+        "DATABASE_URL": f"postgresql://admin:test-only@new.postgres.database.azure.com/litellm_shared{query}",
+        "LITELLM_MASTER_KEY": "sk-test-only",
+    }
+    args = SimpleNamespace(
+        contract=SimpleNamespace(read_text=lambda **kwargs: json.dumps(contract)),
+        context="new-cluster", profile="shared", kubeconfig=Path(".local/kubeconfig"),
+    )
+    documents = []
+
+    def run(command, *, document=None, missing_ok=False):
+        if document is not None:
+            documents.append(document)
+        if "get" in command:
+            return json.dumps(bootstrap.secret_document("litellm-auth", "gateway-shared", values))
+        return ""
+
+    monkeypatch.setattr(bootstrap, "run", run)
+    with pytest.raises(RuntimeError, match="require PostgreSQL TLS"):
+        bootstrap.bootstrap(args)
+    assert not any(document["kind"] == "Secret" for document in documents)
+
+
 def test_local_demo_certificate_is_real_and_not_rotated_on_repeat(bootstrap):
     from cryptography import x509
     from cryptography.hazmat.primitives import serialization

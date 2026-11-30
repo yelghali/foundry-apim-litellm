@@ -28,7 +28,6 @@ variable "agent_subnet_id" { type = string }
 variable "private_dns_zone_ids" { type = list(string) }
 variable "operator_object_id" { type = string }
 variable "litellm_principal_id" { type = string }
-variable "agent_principal_id" { type = string }
 variable "hosted_agent_principal_ids" {
   description = "Instance identities returned by native hosted-agent deployment; grant new model-account inference explicitly."
   type        = set(string)
@@ -129,7 +128,7 @@ resource "azurerm_role_assignment" "hosted_model" {
   principal_type       = "ServicePrincipal"
 }
 resource "azurerm_role_assignment" "agents" {
-  for_each           = merge({ litellm = var.litellm_principal_id, agent = var.agent_principal_id, operator = var.operator_object_id }, { for id in var.additional_model_principal_ids : id => id })
+  for_each           = merge({ litellm = var.litellm_principal_id, operator = var.operator_object_id }, { for id in var.additional_model_principal_ids : id => id })
   scope              = module.project.project.id
   role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/eed3b665-ab3a-47b6-8f48-c9382fb1dad6"
   principal_id       = each.value
@@ -170,7 +169,15 @@ resource "azurerm_role_assignment" "private_images" {
   scope                = azurerm_container_registry.private.id
   role_definition_name = "AcrPull"
   principal_id         = each.value
-  name                 = each.key == "project" ? var.native_project_acr_assignment_name : null
+  # ARM guid() uses this UUIDv5 namespace and joins its arguments with hyphens.
+  name = each.key == "project" ? coalesce(var.native_project_acr_assignment_name, uuidv5(
+    "11fb06fb-712d-4ddd-98c7-e71bbd588830",
+    join("-", [
+      azurerm_container_registry.private.id,
+      module.project.project.principal_id,
+      "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/7f951dda-4ed3-4680-a7ca-43fe172d538d"
+    ])
+  )) : null
 }
 resource "azurerm_role_assignment" "aks_private_images" {
   count                = var.aks_kubelet_principal_id == null ? 0 : 1
@@ -182,11 +189,13 @@ output "contract" {
   value = {
     account_id            = module.foundry.account.id
     account_name          = var.name
+    account_principal_id  = module.foundry.account.principal_id
     project_id            = module.project.project.id
     project_endpoint      = module.project.project.endpoint
     project_principal_id  = module.project.project.principal_id
     model_endpoint        = "https://${var.name}.openai.azure.com/"
     model_deployment      = var.deploy_model ? "gpt-4o-mini" : null
+    model_deployment_id   = module.foundry.account.deployment_id
     model_capacity        = var.deploy_model ? var.model_capacity : null
     agent_subnet_id       = var.agent_subnet_id
     registry_id           = azurerm_container_registry.private.id

@@ -21,11 +21,11 @@ from urllib.parse import urlparse
 import requests
 from azure.identity import AzureCliCredential, AzureDeveloperCliCredential
 
-from lifecycle.control import save_receipt
+from lifecycle.control import save_receipt, write_private_file
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 CLI_APP_ID = "04b07795-8ddb-461a-bbee-02f9e1bf7b46"
-PROFILES = ("shared-service", "dedicated-application", "user-obo")
+PROFILES = ("shared-service", "dedicated-service", "delegated-user")
 VAULT_PROXY_SCRIPT = (
     "import json,sys,urllib.request,urllib.error\n"
     "class NoRedirect(urllib.request.HTTPRedirectHandler):\n"
@@ -448,7 +448,9 @@ def provision(graph, args):
         graph.request("PATCH", "/applications/" + gateway["object_id"], {"api": api})
         consent_pairs.append((cli_sp["id"], gateway["sp_id"], "access_as_user"))
     grants = [grant_consent(graph, *pair) for pair in consent_pairs] if args.grant_admin_consent else []
-    secret_uri = ensure_obo_secret(graph, gateway, rotate=args.rotate_obo_secret)
+    secret_uri = None if args.applications_only else ensure_obo_secret(
+        graph, gateway, rotate=args.rotate_obo_secret,
+    )
     return {
         "tenant_id": args.tenant_id, "subscription_id": args.subscription_id,
         "project_id": args.project_id, "profile": args.profile,
@@ -466,9 +468,53 @@ def provision(graph, args):
             gateway.get("consent_type") == mcp.get("consent_type") == "User"
             and test_client["app_id"] in (gateway_app.get("api", {}).get("knownClientApplications") or [])
         ),
-        "key_vault_name": urlparse(graph.vault_url).hostname.split(".")[0],
+        "key_vault_name": urlparse(graph.vault_url).hostname.split(".")[0] if graph.vault_url else None,
         "key_vault_subscription_id": args.key_vault_subscription_id or args.subscription_id,
     }
+
+
+def credential_from_receipt(args):
+    identity = json.loads(Path(args.identity).read_text(encoding="utf-8-sig"))
+    uuid.UUID(identity["tenant_id"])
+    for field in ("app_id", "object_id"):
+        uuid.UUID(identity["gateway"][field])
+    if not re.fullmatch(r"https://[a-zA-Z0-9-]+\.vault\.azure\.net/?", args.key_vault_url):
+        raise ValueError("Key Vault URL must be an explicit public Azure vault HTTPS URL.")
+    if args.output_secret_file:
+        target = Path(args.output_secret_file)
+        if Path(".local").resolve() not in target.resolve().parents:
+            raise ValueError("Credential output must be inside ignored .local")
+        if target.exists():
+            raise FileExistsError("Refusing to overwrite an existing credential file")
+    if not args.apply:
+        print(json.dumps({
+            "mode": "plan", "key_vault_url": args.key_vault_url,
+            "gateway_app_id": identity["gateway"]["app_id"],
+            "rotate_obo_secret": args.rotate_obo_secret, "writes_performed": False,
+        }, indent=2))
+        return
+    credential_type = AzureDeveloperCliCredential if args.use_azd else AzureCliCredential
+    graph = GraphClient(
+        credential_type(tenant_id=identity["tenant_id"], process_timeout=120),
+        args.key_vault_url, args.key_vault_proxy_namespace,
+    )
+    secret_uri = ensure_obo_secret(graph, identity["gateway"], rotate=args.rotate_obo_secret)
+    if args.output_secret_file:
+        secret = graph.request("GET", secret_uri + "?api-version=7.4")
+        if secret.get("tags", {}).get("entra-app-id") != identity["gateway"]["app_id"]:
+            raise ValueError("Vault secret does not match the registered gateway app")
+        if not isinstance(secret.get("value"), str) or not secret["value"]:
+            raise ValueError("Vault credential is empty")
+        write_private_file(args.output_secret_file, secret["value"])
+    identity.update(
+        obo_client_secret_uri=secret_uri,
+        key_vault_name=urlparse(graph.vault_url).hostname.split(".")[0],
+    )
+    save_receipt(args.output or args.identity, identity)
+    print(json.dumps({
+        "receipt": args.output or args.identity, "credential_stored_in_vault": True,
+        "protected_bootstrap_file_written": bool(args.output_secret_file),
+    }))
 
 
 def encrypted_token_cache(cache_path: str):
@@ -536,15 +582,30 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     setup = commands.add_parser("provision", help="Plan by default; --apply performs tenant writes.")
-    for name in ("tenant-id", "subscription-id", "project-id", "prefix", "key-vault-url", "output"):
+    for name in ("tenant-id", "subscription-id", "prefix", "output"):
         setup.add_argument("--" + name, required=True)
+    setup.add_argument("--project-id", help="Optional existing project ARM ID for the receipt.")
+    setup.add_argument("--key-vault-url", default="")
+    setup.add_argument("--applications-only", action="store_true",
+                       help="Register apps before platform deployment; defer OBO credential to the credential command.")
     setup.add_argument("--key-vault-subscription-id")
     setup.add_argument("--key-vault-proxy-namespace",
                        help="Explicit vault-only AKS network hop via deployment/fastmcp; operator identity is retained.")
-    setup.add_argument("--profile", choices=PROFILES, default="user-obo")
+    setup.add_argument("--profile", choices=PROFILES, default="delegated-user")
     setup.add_argument("--permitted-user-object-id", action="append", default=[])
     for name in ("apply", "grant-admin-consent", "rotate-obo-secret", "preauthorize-azure-cli", "use-azd"):
         setup.add_argument("--" + name, action="store_true")
+    password = commands.add_parser(
+        "credential", help="After shared platform is ready, create/store the OBO app credential in private Key Vault.",
+    )
+    password.add_argument("--identity", required=True)
+    password.add_argument("--key-vault-url", required=True)
+    password.add_argument("--key-vault-proxy-namespace")
+    password.add_argument("--output")
+    password.add_argument("--output-secret-file",
+                          help="Optional new owner-only .local file for the explicit Kubernetes bootstrap.")
+    for name in ("apply", "rotate-obo-secret", "use-azd"):
+        password.add_argument("--" + name, action="store_true")
     auth = commands.add_parser("login", help="Interactive public-client device login; never prints bearer tokens.")
     auth.add_argument("--identity", required=True)
     auth.add_argument("--token-cache", help="Optional OS-encrypted MSAL cache path; never plaintext.")
@@ -561,6 +622,9 @@ def main(argv=None):
     for name in ("apply", "use-azd"):
         user_consent.add_argument("--" + name, action="store_true")
     args = parser.parse_args(argv)
+    if args.command == "credential":
+        credential_from_receipt(args)
+        return
     if args.command == "user-consent":
         user_consent_from_receipt(args)
         return
@@ -576,13 +640,17 @@ def main(argv=None):
         uuid.UUID(args.key_vault_subscription_id)
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,63}", args.prefix):
         raise ValueError("Prefix must contain only letters, digits and hyphens (maximum 64 characters).")
-    if not re.fullmatch(r"https://[a-zA-Z0-9-]+\.vault\.azure\.net/?", args.key_vault_url):
+    if not args.applications_only and not re.fullmatch(
+            r"https://[a-zA-Z0-9-]+\.vault\.azure\.net/?", args.key_vault_url):
         raise ValueError("Key Vault URL must be an explicit public Azure vault HTTPS URL.")
+    if args.applications_only and (args.rotate_obo_secret or args.key_vault_url):
+        raise ValueError("--applications-only defers credentials; omit Key Vault and rotation options.")
     if not args.apply:
         print(json.dumps({"mode": "plan", "tenant_id": args.tenant_id, "profile": args.profile,
                           "applications": [args.prefix + suffix for suffix in ("-gateway", "-mcp", "-test-client")],
                           "grant_admin_consent": args.grant_admin_consent,
                           "rotate_obo_secret": args.rotate_obo_secret,
+                          "applications_only": args.applications_only,
                           "writes_performed": False}, indent=2))
         return
     credential = (AzureDeveloperCliCredential(tenant_id=args.tenant_id, process_timeout=120) if args.use_azd

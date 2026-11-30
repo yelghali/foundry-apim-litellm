@@ -1,32 +1,44 @@
 <policies>
-  <inbound>
-    <base />
-    <validate-azure-ad-token tenant-id="${tenant_id}" failed-validation-httpcode="401" failed-validation-error-message="A token for this gateway is required">
-      <audiences>
+	<inbound>
+		<base />
+		<validate-azure-ad-token tenant-id="${tenant_id}" failed-validation-httpcode="401" failed-validation-error-message="A token for this gateway is required">
+			<audiences>
 %{ for audience in audiences ~}
-        <audience>${audience}</audience>
+				<audience>${audience}</audience>
 %{ endfor ~}
-      </audiences>
+			</audiences>
 %{ if delegated_user ~}
-      <required-claims>
-        <claim name="scp" match="any" separator=" "><value>access_as_user</value></claim>
-      </required-claims>
+			<required-claims>
+				<claim name="scp" match="any" separator=" ">
+					<value>access_as_user</value>
+				</claim>
+			</required-claims>
 %{ endif ~}
-    </validate-azure-ad-token>
-    <choose>
-      <when condition='@(!System.Text.RegularExpressions.Regex.IsMatch(context.Request.OriginalUrl.Path, "^/${path}/(v1/(chat/completions|responses|models)|blob/mcp|a2a/(hosted|prompt)(/\\.well-known/agent(-card)?\\.json)?)/?$"))'>
-        <return-response><set-status code="403" reason="Only published AI routes are allowed" /></return-response>
-      </when>
-      <when condition='@(!context.Request.Headers.ContainsKey("x-litellm-api-key"))'>
-        <return-response><set-status code="401" reason="LiteLLM virtual key required" /></return-response>
-      </when>
-    </choose>
-    <set-header name="x-litellm-user-id" exists-action="delete" />
-    <set-header name="x-litellm-team-id" exists-action="delete" />
-    <set-header name="x-litellm-user-role" exists-action="delete" />
-    <set-backend-service backend-id="${backend_id}" />
-  </inbound>
-  <backend><forward-request timeout="240" buffer-response="false" /></backend>
-  <outbound><base /></outbound>
-  <on-error><base /></on-error>
+		</validate-azure-ad-token>
+		<choose>
+			<when condition='@(!System.Text.RegularExpressions.Regex.IsMatch(context.Request.OriginalUrl.Path, "^/${path}/(v1/(chat/completions|responses|models)|blob/mcp|a2a/(hosted|prompt)(/\\.well-known/agent(-card)?\\.json)?)/?$"))'>
+				<return-response>
+					<set-status code="403" reason="Only published AI routes are allowed" />
+				</return-response>
+			</when>
+			<when condition='@(!context.Request.Headers.ContainsKey("x-litellm-api-key"))'>
+				<return-response>
+					<set-status code="401" reason="LiteLLM virtual key required" />
+				</return-response>
+			</when>
+		</choose>
+		<set-header name="x-litellm-user-id" exists-action="delete" />
+		<set-header name="x-litellm-team-id" exists-action="delete" />
+		<set-header name="x-litellm-user-role" exists-action="delete" />
+		<set-backend-service backend-id="${backend_id}" />
+	</inbound>
+	<backend>
+		<forward-request timeout="240" buffer-response="false" />
+	</backend>
+	<outbound>
+		<base />
+	</outbound>
+	<on-error>
+		<base />
+	</on-error>
 </policies>

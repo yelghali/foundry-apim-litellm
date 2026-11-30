@@ -16,7 +16,7 @@ generatorOptions:
 images:
   - name: gateway-image
     newName: REPLACE_ACR.azurecr.io/gateway
-    newTag: newdemo-20261130c
+    newTag: REPLACE_IMAGE_TAG
   - name: fastmcp-image
     newName: REPLACE_ACR.azurecr.io/fastmcp
-    newTag: newdemo-20261130a
+    newTag: REPLACE_IMAGE_TAG

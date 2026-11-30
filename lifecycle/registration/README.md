@@ -70,6 +70,10 @@ kubectl --kubeconfig .local\kubeconfig -n gateway-shared rollout status deployme
 ```
 
 Do not overwrite an existing live registry with a fresh placeholder copy.
+For delegated users, remove the agent-free local `litellm-config` entry from
+the live overlay's `configMapGenerator` when adding the registry component.
+The canonical delegated registry replaces that complete config; retaining
+both replacement sources can overwrite the newly registered agents.
 Service profiles expose `/a2a/hosted`, `/a2a/prompt` and model aliases
 `hosted-agent-responses`, `prompt-agent-responses`, alongside `enterprise-chat`.
 Parent consumer-key issuance follows this step using `/v1/agents` and `/v1/models`

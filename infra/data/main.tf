@@ -37,6 +37,11 @@ variable "endpoint_subnet_id" { type = string }
 variable "postgres_dns_zone_id" { type = string }
 variable "vault_dns_zone_id" { type = string }
 variable "secret_reader_principal_ids" { type = set(string) }
+variable "operator_object_id" {
+  description = "Optional operator authorized to create lifecycle credentials in this deployment's vault."
+  type        = string
+  default     = null
+}
 variable "blob_dns_zone_id" { type = string }
 variable "blob_reader_principal_id" {
   type    = string
@@ -78,6 +83,10 @@ resource "azurerm_postgresql_flexible_server" "db" {
   lifecycle {
     # Azure chooses an available zone when none is requested.
     ignore_changes = [zone]
+    precondition {
+      condition     = var.postgres_subnet_id == null || !endswith(lower(var.postgres_dns_zone_id), "/privatelink.postgres.database.azure.com")
+      error_message = "Delegated PostgreSQL networking requires a delegated-mode private DNS zone; the network root's privatelink zone is only for Private Link. Leave postgres_subnet_id null for cross-region Private Link."
+    }
   }
 }
 resource "azurerm_private_endpoint" "postgres" {
@@ -141,6 +150,12 @@ resource "azurerm_role_assignment" "secrets" {
   scope                = azurerm_key_vault.runtime.id
   role_definition_name = "Key Vault Secrets User"
   principal_id         = each.value
+}
+resource "azurerm_role_assignment" "operator_secrets" {
+  count                = var.operator_object_id == null ? 0 : 1
+  scope                = azurerm_key_vault.runtime.id
+  role_definition_name = "Key Vault Secrets Officer"
+  principal_id         = var.operator_object_id
 }
 locals {
   secrets = {
@@ -213,6 +228,7 @@ resource "azurerm_role_assignment" "blob_seed" {
 output "contract" {
   value = {
     postgres_id                       = azurerm_postgresql_flexible_server.db.id
+    postgres_location                 = azurerm_postgresql_flexible_server.db.location
     postgres_fqdn                     = azurerm_postgresql_flexible_server.db.fqdn
     database                          = azurerm_postgresql_flexible_server_database.litellm.name
     profile_databases                 = { for k, v in azurerm_postgresql_flexible_server_database.profiles : k => v.name }

@@ -95,7 +95,7 @@ resource "azurerm_role_assignment" "images" {
   principal_id         = azurerm_kubernetes_cluster.aks.kubelet_identity[0].object_id
 }
 resource "azurerm_user_assigned_identity" "runtime" {
-  for_each            = toset(["litellm", "litellm-dedicated", "fastmcp", "agent", "blob-seed"])
+  for_each            = toset(["litellm", "litellm-dedicated", "fastmcp", "blob-seed"])
   name                = "${var.name}-${each.key}"
   resource_group_name = azurerm_resource_group.aks.name
   location            = var.location

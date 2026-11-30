@@ -17,6 +17,7 @@ Do not expose it through a public Kubernetes Service.
 Explicit steps, from the repository root:
 
 ```powershell
+$env:KUBECONFIG = (Resolve-Path .local\kubeconfig).Path
 kubectl -n gateway-shared create configmap operator-proxy-code `
   --from-file=private_operator_proxy.py=scripts\private_operator_proxy.py
 

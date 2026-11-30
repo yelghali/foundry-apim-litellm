@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import secrets
 import subprocess
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 
 def run(command, *, document=None, missing_ok=False):
@@ -106,6 +106,8 @@ def bootstrap(args):
     database = urlsplit(values["DATABASE_URL"])
     if database.scheme not in ("postgresql", "postgres") or database.hostname != contract["data"]["postgres_fqdn"]:
         raise RuntimeError("Database URL must use the managed PostgreSQL contract hostname")
+    if parse_qs(database.query).get("sslmode") not in (["require"], ["verify-ca"], ["verify-full"]):
+        raise RuntimeError("Database URL must require PostgreSQL TLS")
     expected_database = contract["data"].get("profile_databases", {}).get(args.profile)
     if expected_database and database.path.lstrip("/") != expected_database:
         raise RuntimeError("Database URL does not match the selected profile")

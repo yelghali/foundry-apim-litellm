@@ -4,22 +4,55 @@ Terraform owns the Foundry account/project/model/registry/networking.
 This project **references that existing project** and deploys agent versions.
 Do not run `azd up` or `azd down` as an infrastructure shortcut.
 
-Run from this directory after phase 1/2:
+## Build a new hosted image
+
+Run from the repository root after the platform guide has created your new
+temporary build registry. Do not copy a previous demo's image. Use the same
+new builder and private runtime registry as the platform image flow:
 
 ```powershell
+$infra = Get-Content .local\infrastructure.json -Raw | ConvertFrom-Json
+$identity = Get-Content .local\identity.json -Raw | ConvertFrom-Json
+$buildRegistry = "<new-build-registry-name-from-platform-step>"
+$buildRegistryId = az acr show --name $buildRegistry --query id -o tsv
+$runtimeRegistry = ($infra.foundry.registry_login_server -split '\.')[0]
+$tag = "demo-v1"
+
+Push-Location agents\hosted
+try {
+  az acr build --registry $buildRegistry --image "demo-hosted:$tag" --file Dockerfile .
+  if ($LASTEXITCODE -ne 0) { throw "Hosted image build failed" }
+} finally { Pop-Location }
+az acr import --name $runtimeRegistry --registry $buildRegistryId `
+  --source "demo-hosted:$tag" --image "demo-hosted:$tag"
+if ($LASTEXITCODE -ne 0) { throw "Hosted image import failed" }
+```
+
+Changing directory is intentional: native ACR CLI resolves `--file` from
+the current directory, not just from the supplied source context. This context
+contains only hosted source, requirements and its Dockerfile.
+
+## Bind azd to the Terraform project
+
+Continue from the repository root, then explicitly enter this directory.
+Keep the Python environment activated for the later SDK publication step.
+Use the actual contract outputs, not identifiers copied from a test receipt:
+
+```powershell
+Set-Location agents
 azd env new demo
-azd env set AZURE_SUBSCRIPTION_ID "<subscription-id>"
+azd env set AZURE_SUBSCRIPTION_ID $subscription
 azd env set AZURE_LOCATION eastus2
-azd env set FOUNDRY_PROJECT_ENDPOINT "<terraform-foundry-project-endpoint>"
-azd env set AZURE_AI_PROJECT_ID "<terraform-foundry-project-ARM-id>"
-azd env set AZURE_RESOURCE_GROUP "<terraform-foundry-resource-group>"
-azd env set AZURE_CONTAINER_REGISTRY_ENDPOINT "<terraform-private-acr>.azurecr.io"
-azd env set AZURE_CONTAINER_REGISTRY_RESOURCE_ID "<terraform-private-acr-ARM-id>"
-azd env set HOSTED_AGENT_IMAGE "<private-acr>/demo-hosted:<tag>"
-azd env set MODEL_ENDPOINT "https://<account>.openai.azure.com/"
-azd env set MODEL_DEPLOYMENT gpt-4o-mini
-azd env set PRIVATE_MCP_URL "http://<private-internal-mcp-ip>:8000/mcp"
-azd env set MCP_TOKEN_SCOPE "<mcp-resource>/.default"
+azd env set FOUNDRY_PROJECT_ENDPOINT $infra.foundry.project_endpoint
+azd env set AZURE_AI_PROJECT_ID $infra.foundry.project_id
+azd env set AZURE_RESOURCE_GROUP ($infra.foundry.account_id -split '/')[4]
+azd env set AZURE_CONTAINER_REGISTRY_ENDPOINT $infra.foundry.registry_login_server
+azd env set AZURE_CONTAINER_REGISTRY_RESOURCE_ID $infra.foundry.registry_id
+azd env set HOSTED_AGENT_IMAGE "$($infra.foundry.registry_login_server)/demo-hosted:$tag"
+azd env set MODEL_ENDPOINT $infra.foundry.model_endpoint
+azd env set MODEL_DEPLOYMENT $infra.foundry.model_deployment
+azd env set PRIVATE_MCP_URL "http://$($infra.network.fastmcp_private_ip):8000/mcp"
+azd env set MCP_TOKEN_SCOPE "api://$($identity.mcp.app_id)/.default"
 $env:AZD_ALPHA_ENABLE_AGENTS_A2A = "true"
 azd ai agent doctor --local-only
 azd provision --preview
@@ -29,7 +62,13 @@ azd provision
 azd deploy hosted --preview
 azd deploy hosted
 azd deploy prompt
+Set-Location ..
 ```
+
+Use the region chosen for the Terraform Foundry project if it differs from
+East US 2. Run the azd calls through your private operator connection as
+documented in [private operator access](../docs/private-operator.md); their
+private HTTPS/TLS connection must work before agent deployment.
 
 `azure.yaml` visibly declares both implemented hosted container protocols.
 The image must be built and imported into the Terraform-owned private ACR
@@ -62,6 +101,8 @@ Agent invocation permissions and agent runtime permissions are different.
 After publication, inspect the hosted instance identity and grant it model
 inference plus the narrow MCP caller allowlist, then register the endpoint
 with LiteLLM in phase 4.
+The [runtime authorization commands](../lifecycle/README.md#3-runtime-identity-and-tool-permission)
+show the exact azd metadata fields, Terraform input and local MCP edit points.
 
 `MCP_TOKEN_SCOPE` must target the **same resource app** trusted by the private
 FastMCP deployment, for example `api://<MCP-app-id>/.default`. The audience in
