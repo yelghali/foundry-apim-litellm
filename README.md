@@ -187,6 +187,11 @@ it does not make custom Python a native product feature.
 
 ## Safety and limitations
 
+This is a controlled demo, not production-ready software. GitHub reports open
+dependency alerts, including critical FastMCP instances. Read the
+[current validation and dependency warnings](docs/validation.md#dependency-alerts-production-reuse-is-not-approved)
+before reusing it outside the test environment.
+
 Private backend endpoints are mandatory in the target design. Private MCP
 currently uses authenticated HTTP within the VNet; trusted HTTPS remains
 production hardening. The hosted agent's own model/MCP calls use its runtime

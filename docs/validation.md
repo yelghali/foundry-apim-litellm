@@ -129,6 +129,24 @@ and automatic PostgreSQL Entra token renewal are not certified by these tests.
 The hosted agent uses its runtime identity for its own model/MCP calls.
 Demo gateway certificates are self-signed with an explicit APIM demo setting.
 
+### Dependency alerts: production reuse is not approved
+
+GitHub reported **136 open dependency alert instances** on 2026-11-30:
+3 critical, 42 high, 58 medium and 33 low. The three critical instances are the
+same FastMCP advisory, [GHSA-vv7q-7jx5-f767](https://github.com/advisories/GHSA-vv7q-7jx5-f767),
+in [operator dependencies](../requirements-dev.txt),
+[the MCP image](../images/requirements-fastmcp.txt), and
+[the hosted image](../agents/hosted/src/requirements.txt).
+GitHub identifies **FastMCP 3.2.0** as the first patched version.
+
+The demo still pins 2.14.2. This review did not silently perform an untested
+major-version migration or certify exploitability/mitigations. The successful
+functional/private-boundary tests do **not** clear those alerts. A compatible
+dependency upgrade, image rebuild and regression/live retest are required
+before production reuse. See the repository's
+[Dependabot alerts](https://github.com/yelghali/foundry-apim-litellm/security/dependabot)
+for the current list and duplicate manifest instances.
+
 Azure infrastructure remains billable. Temporary operator helpers are removed
 after verification; the running demo and new app registrations are retained.
 The original accelerator and previous demo deployments are unchanged.
