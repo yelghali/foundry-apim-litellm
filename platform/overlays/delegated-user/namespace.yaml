@@ -1,0 +1,6 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gateway-user
+  labels:
+    platform-profile: delegated-user

@@ -1,0 +1,7 @@
+.azure
+.local
+.venv
+__pycache__
+**/__pycache__
+*.key
+*.env

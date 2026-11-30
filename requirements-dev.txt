@@ -1,0 +1,6 @@
+-r requirements.txt
+fastmcp==2.14.2
+fastapi==0.137.1
+httpx==0.28.1
+PyJWT[crypto]==2.15.1
+cryptography==46.0.7

@@ -1,0 +1,14 @@
+.local/
+.azure/
+.venv/
+**/.terraform/
+**/__pycache__/
+.pytest_cache/
+*.py[cod]
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.key
+*.env
+!settings.env.example
+!*.env.example

@@ -1,0 +1,13 @@
+.git
+.local
+.azure
+.venv
+.pytest_cache
+**/__pycache__
+**/.terraform
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfplan
+**/*.key
+**/settings.env
+**/*.env

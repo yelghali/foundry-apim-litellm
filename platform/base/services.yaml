@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+    service.beta.kubernetes.io/azure-load-balancer-ipv4: REPLACE_INTERNAL_LB_IP
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  loadBalancerSourceRanges: [192.0.2.0/24]
+  selector: {app: litellm}
+  ports:
+    - {name: https, port: 443, targetPort: https}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fastmcp
+spec:
+  type: ClusterIP
+  selector: {app: fastmcp}
+  ports:
+    - {name: http, port: 8000, targetPort: http}

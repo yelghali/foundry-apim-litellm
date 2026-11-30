@@ -1,0 +1,40 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+replacements:
+  - source:
+      kind: ConfigMap
+      name: gateway-settings
+      fieldPath: data.LITELLM_CLIENT_ID
+    targets:
+      - select: {kind: ServiceAccount, name: litellm}
+        fieldPaths: [metadata.annotations.azure\.workload\.identity/client-id]
+  - source:
+      kind: ConfigMap
+      name: gateway-settings
+      fieldPath: data.FASTMCP_CLIENT_ID
+    targets:
+      - select: {kind: ServiceAccount, name: fastmcp}
+        fieldPaths: [metadata.annotations.azure\.workload\.identity/client-id]
+  - source:
+      kind: ConfigMap
+      name: gateway-settings
+      fieldPath: data.BLOB_SEED_CLIENT_ID
+    targets:
+      - select: {kind: ServiceAccount, name: blob-seed}
+        fieldPaths: [metadata.annotations.azure\.workload\.identity/client-id]
+  - source:
+      kind: ConfigMap
+      name: gateway-settings
+      fieldPath: data.INTERNAL_LB_IP
+    targets:
+      - select: {kind: Service, name: litellm}
+        fieldPaths: [metadata.annotations.service\.beta\.kubernetes\.io/azure-load-balancer-ipv4]
+  - source:
+      kind: ConfigMap
+      name: gateway-settings
+      fieldPath: data.APIM_SUBNET_CIDR
+    targets:
+      - select: {kind: Service, name: litellm}
+        fieldPaths: [spec.loadBalancerSourceRanges.0]
+      - select: {kind: NetworkPolicy, name: litellm-ingress}
+        fieldPaths: [spec.ingress.0.from.0.ipBlock.cidr]

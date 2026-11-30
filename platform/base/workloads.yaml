@@ -1,0 +1,147 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: litellm
+  annotations:
+    azure.workload.identity/client-id: REPLACE_GATEWAY_CLIENT_ID
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fastmcp
+  annotations:
+    azure.workload.identity/client-id: REPLACE_FASTMCP_CLIENT_ID
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: blob-seed
+  annotations:
+    azure.workload.identity/client-id: REPLACE_BLOB_SEED_CLIENT_ID
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: litellm}
+  template:
+    metadata:
+      labels:
+        app: litellm
+        azure.workload.identity/use: "true"
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: litellm
+      containers:
+        - name: litellm
+          image: gateway-image
+          args:
+            - --config
+            - /app/config/config.yaml
+            - --host
+            - 0.0.0.0
+            - --port
+            - "4000"
+            - --ssl_keyfile_path
+            - /app/tls/tls.key
+            - --ssl_certfile_path
+            - /app/tls/tls.crt
+            # APIM reuses backend TLS connections beyond Uvicorn's default 5s.
+            - --keepalive_timeout
+            - "300"
+          ports:
+            - {name: https, containerPort: 4000}
+          envFrom:
+            - configMapRef: {name: gateway-settings}
+            - secretRef: {name: litellm-auth}
+          env:
+            - name: LITELLM_WORKER_STARTUP_HOOKS
+              value: foundry_a2a:install,agent_responses:install,request_policy:install_mcp_env_resolution,mcp_workload:install
+            - name: KEEPALIVE_TIMEOUT
+              value: "300"
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          volumeMounts:
+            - {name: config, mountPath: /app/config, readOnly: true}
+            - {name: tls, mountPath: /app/tls, readOnly: true}
+          startupProbe:
+            httpGet: {path: /health/liveness, port: https, scheme: HTTPS}
+            failureThreshold: 60
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /health/readiness, port: https, scheme: HTTPS}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health/liveness, port: https, scheme: HTTPS}
+            periodSeconds: 20
+      volumes:
+        - name: config
+          configMap: {name: litellm-config}
+        - name: tls
+          secret: {secretName: litellm-tls}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fastmcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: fastmcp}
+  template:
+    metadata:
+      labels:
+        app: fastmcp
+        azure.workload.identity/use: "true"
+    spec:
+      # FASTMCP_PORT injected by Kubernetes conflicts with FastMCP settings.
+      enableServiceLinks: false
+      serviceAccountName: fastmcp
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: fastmcp
+          image: fastmcp-image
+          ports:
+            - {name: http, containerPort: 8000}
+          envFrom:
+            - configMapRef: {name: fastmcp-settings}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 20
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: blob-seed
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app: blob-seed
+        azure.workload.identity/use: "true"
+    spec:
+      enableServiceLinks: false
+      restartPolicy: Never
+      serviceAccountName: blob-seed
+      containers:
+        - name: blob-seed
+          image: fastmcp-image
+          command: [python, /app/extensions/blob_seed.py]
+          envFrom:
+            - configMapRef: {name: fastmcp-settings}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 250m, memory: 256Mi}

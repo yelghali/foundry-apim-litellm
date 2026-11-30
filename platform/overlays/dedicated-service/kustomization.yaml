@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: gateway-dedicated
+resources:
+  - ../../base
+  - namespace.yaml
+components:
+  - ../../components/settings
+configMapGenerator:
+  - name: gateway-settings
+    envs: [settings.env.example]
+  - name: fastmcp-settings
+    envs: [settings.env.example]
+generatorOptions:
+  disableNameSuffixHash: true
+images:
+  - name: gateway-image
+    newName: REPLACE_ACR.azurecr.io/gateway
+    newTag: newdemo-20261130c
+  - name: fastmcp-image
+    newName: REPLACE_ACR.azurecr.io/fastmcp
+    newTag: newdemo-20261130a
