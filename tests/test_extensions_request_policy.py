@@ -181,6 +181,8 @@ def test_native_mcp_yaml_credentials_resolve_without_mutating_published_config(m
     monkeypatch.setenv("OBO_CLIENT_ID", "client-id")
     monkeypatch.setenv("OBO_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("FASTMCP_URL", "http://fastmcp.gateway-user.svc.cluster.local:8000/mcp")
+    iq_url = "https://demo.search.windows.net/knowledgebases/demo/mcp?api-version=2025-11-01-preview"
+    monkeypatch.setenv("FOUNDRY_IQ_MCP_URL", iq_url)
     policy = load("request_policy")
     policy.install_mcp_env_resolution()
     wrapped = manager.load_servers_from_config
@@ -188,14 +190,17 @@ def test_native_mcp_yaml_credentials_resolve_without_mutating_published_config(m
     assert manager.load_servers_from_config is wrapped
     config = {"blob": {"url": "os.environ/FASTMCP_URL",
                        "client_id": "os.environ/OBO_CLIENT_ID",
-                       "client_secret": "os.environ/OBO_CLIENT_SECRET"}}
+                       "client_secret": "os.environ/OBO_CLIENT_SECRET"},
+              "foundry_iq": {"url": "os.environ/FOUNDRY_IQ_MCP_URL", "alias": "iq"}}
     asyncio.run(manager.load_servers_from_config(config))
     native_loader.assert_awaited_once_with(
         {"blob": {"url": "http://fastmcp.gateway-user.svc.cluster.local:8000/mcp",
-                  "client_id": "client-id", "client_secret": "test-secret"}}, None,
+                  "client_id": "client-id", "client_secret": "test-secret"},
+         "foundry_iq": {"url": iq_url, "alias": "iq"}}, None,
     )
     assert config["blob"]["url"] == "os.environ/FASTMCP_URL"
     assert config["blob"]["client_secret"] == "os.environ/OBO_CLIENT_SECRET"
+    assert config["foundry_iq"]["url"] == "os.environ/FOUNDRY_IQ_MCP_URL"
     monkeypatch.delenv("OBO_CLIENT_SECRET")
     with pytest.raises(RuntimeError, match="required"):
         asyncio.run(manager.load_servers_from_config(config))

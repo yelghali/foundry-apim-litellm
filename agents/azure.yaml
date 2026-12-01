@@ -2,6 +2,12 @@
 name: foundry-apim-litellm-agents
 infra:
   provider: microsoft.foundry
+hooks:
+  predeploy:
+    shell: pwsh
+    run: hooks/Initialize-FoundryIQ.ps1
+    continueOnError: false
+    interactive: false
 requiredVersions:
   azd: ">=1.39.1"
   extensions:

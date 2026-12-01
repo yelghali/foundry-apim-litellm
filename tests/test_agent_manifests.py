@@ -23,7 +23,13 @@ def test_azd_targets_existing_project_and_declares_real_hosted_protocols():
     assert hosted["image"] == "${HOSTED_AGENT_IMAGE}"
     assert hosted["docker"]["imagePassthrough"] is True
     assert "project" not in hosted
-    assert "hooks" not in hosted and "hooks" not in project
+    assert "hooks" not in hosted
+    assert project["hooks"]["predeploy"] == {
+        "shell": "pwsh",
+        "run": "hooks/Initialize-FoundryIQ.ps1",
+        "continueOnError": False,
+        "interactive": False,
+    }
     # The validated azd prompt schema rejects container protocol/endpoint fields.
     assert services["prompt"]["kind"] == "prompt"
     assert "agentEndpoint" not in services["prompt"]

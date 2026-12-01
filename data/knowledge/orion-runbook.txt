@@ -1,0 +1,9 @@
+Orion recovery runbook
+
+The recovery verification code for the Orion demo service is ORION-742.
+The Orion deployment rollback window is 17 minutes.
+For a failed Orion deployment, first pause the release, restore the last healthy
+configuration, and check the health endpoint before resuming traffic.
+The incident owner is the demo platform team. Recovery exercises run every Tuesday.
+
+This is synthetic demonstration data, not production operational guidance.

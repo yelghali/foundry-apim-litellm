@@ -129,3 +129,58 @@ preserves an existing admin/OBO secret, and creates real per-profile TLS. There
 is no secret in YAML or command arguments. Keep all credential files under the
 ignored `.local`; delete a temporary OBO source file after successful bootstrap
 if it is not otherwise needed.
+## Mandatory Foundry IQ registry
+
+Every base and registered profile includes the native LiteLLM `foundry-iq`
+server (alias `iq`, route `/iq/mcp`). Set `FOUNDRY_IQ_MCP_URL` in the platform
+settings to the exact provisioned Search knowledge-base MCP URL, including its
+`api-version` query. The standard deployment provisions this knowledge base;
+there is no feature toggle or separate optional MCP wrapper.
+
+LiteLLM 1.110.2 rejects hyphens in configuration server keys. The native key is
+therefore `foundry_iq`, with pinned native `server_id: foundry-iq` and display
+metadata `server_name: foundry-iq`. The alias remains `iq`; no name-validation
+override is installed.
+
+| Activation | Purpose |
+|---|---|
+| `request_policy:install_mcp_env_resolution` | Resolve the configured IQ URL before native registry loading |
+| `mcp_workload:install` | Renew Search service tokens for the exact IQ URL in every authentication profile |
+| Native `foundry-iq` / `iq` registry | Publish the actual Search knowledge-base tool through `/iq/mcp` |
+| `issue_consumer_key.py` | Require and grant both Blob and IQ native server IDs |
+| `examples/foundry_iq.py` | Verify indexed grounding and source, then generate a grounded answer through `enterprise-chat` |
+
+IQ uses the gateway's **service identity in all profiles** with
+`https://search.azure.com/.default`. It does **not** pass through user document
+ACLs. The delegated profile's Blob server still uses native user OBO; the IQ
+credential never replaces that Blob auth. Only the exact configured HTTPS
+`*.search.windows.net/knowledgebases/<name>/mcp?api-version=<version>` target
+receives the Search bearer; redirect requests are rejected.
+
+The knowledge base is minimal/extractive (no LLM planner). The independent
+consumer first initializes MCP, lists the actual native tool/schema, retrieves
+the fictional indexed Orion fact and its source reference, then sends that
+verified context through the same gateway token/key to `enterprise-chat`.
+The final question asks for both the rollback window and the document's recovery
+verification code; that code must not be confused with the MCP citation `ref_id`.
+The live native `knowledge_base_retrieve` tool accepts
+`{"queries":["Orion deployment rollback window and recovery verification code"]}`
+(one to four short query strings), not a `query` or REST `messages` object.
+Native MCP grounding is JSON in `result.content[].text`, with source `ref_id`,
+title and content chunks plus separate `kind: reference` objects containing
+`sourceData` and its Blob URL. Reference ID `0` is valid. This is not the REST
+retrieve response envelope.
+Run it with `GATEWAY_ENDPOINT`, `GATEWAY_ACCESS_TOKEN`, and
+`LITELLM_VIRTUAL_KEY` set:
+
+```powershell
+.\.venv\Scripts\python.exe examples\foundry_iq.py
+```
+
+Existing issued keys are not silently widened: run the existing issuer again
+with a new output file after both fixed servers and both agents are registered.
+The key alias defaults to that output filename's stem, so
+`--output .local\consumer-shared-iq.key` uses `consumer-shared-iq` without
+colliding with an older `demo-consumer` key. Override it with
+`--key-alias <unique-name>` when necessary. Keep old keys until the replacement
+passes live validation; issuing a replacement does not revoke them.

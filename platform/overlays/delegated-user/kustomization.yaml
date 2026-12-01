@@ -24,9 +24,3 @@ images:
   - name: fastmcp-image
     newName: REPLACE_ACR.azurecr.io/fastmcp
     newTag: REPLACE_IMAGE_TAG
-patches:
-  - target: {kind: Deployment, name: litellm}
-    patch: |-
-      - op: replace
-        path: /spec/template/spec/containers/0/env/0/value
-        value: foundry_a2a:install,agent_responses:install,request_policy:install_mcp_env_resolution

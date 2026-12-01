@@ -1,5 +1,70 @@
 # Fresh-checkout Azure validation
 
+## 2026-12-01: integrated Foundry IQ
+
+Foundry IQ is now part of the standard Terraform/platform/azd/registration demo,
+not an opt-in component. Validated against the existing isolated `fagr1130`
+deployment after resuming its stopped AKS and managed PostgreSQL services.
+The operator's current Azure default subscription was left unchanged.
+
+| Check | Actual result |
+|---|---|
+| Infrastructure | Required Search Basic service in West US 2; public networking and local/key authentication disabled |
+| Private ingestion | Approved/Succeeded Search-to-Blob shared private link; dedicated `knowledge-data` container |
+| Native indexing | Blob indexer success, 2 documents processed, 0 failures/warnings; 2 documents queryable |
+| Source and KB | `demo-blob-source` (`searchIndex`) -> `demo-knowledge` KB; minimal/extractive retrieval |
+| Native KB MCP | `knowledge_base_retrieve`, `queries` input, `2025-11-01-preview` |
+| LiteLLM | Mandatory `foundry_iq` registration, stable ID `foundry-iq`, alias `iq`; native tool exposed as `iq-knowledge_base_retrieve` |
+| azd | Required `predeploy` hook executed successfully and idempotently against private resources |
+| Shared APIM consumer | Indexed evidence and source reference verified, then grounded `enterprise-chat` answer passed |
+| Dedicated APIM consumer | Indexed evidence and source reference verified, then grounded `enterprise-chat` answer passed |
+| Delegated gateway | Actual private-gateway IQ retrieval passed using service identity; actual user-authenticated APIM consumption remains login-blocked as documented below |
+| Existing functionality | Both full service consumers passed model, Blob identity, hosted/prompt Responses and blocking/background A2A regression |
+| Source checks | **150 passed, 3 skipped, 71 subtests passed**; dependency integrity passed |
+| Terraform | All five roots validate/format; affected data/APIM plans converge with no changes |
+
+Both public gateway consumers retrieved **ORION-742** and **17 minutes** from
+the indexed [Orion runbook](../data/knowledge/orion-runbook.txt), required the
+linked native source reference, and produced:
+
+> The Orion deployment rollback window is 17 minutes. The recovery verification
+> code is ORION-742. Source filename: orion-runbook.txt.
+
+These were real API calls using app-only tokens for the gateway API and newly
+issued restricted consumer keys, not administrative keys or direct Search
+credentials. All profiles use the gateway workload identity for IQ; no user
+document ACL passthrough is claimed.
+
+Additional boundary checks passed:
+
+- New IQ-authorized key: initialize 200.
+- Previous Blob-only key: IQ access 403; existing permitted routes retained.
+- Cross-profile/invalid key: 401.
+- Authenticated public Search access with the correct Search-audience token:
+  network-denial 403.
+- Exact destination/query and redirect guards passed focused tests; native
+  gateway checks verified no bearer forwarding to an alternate query target.
+- The pinned native registry loaded a not-yet-created KB without HTTP requests;
+  first-deployment instructions still prepare IQ after FastMCP readiness and
+  before requiring final gateway readiness.
+
+Live integration found and corrected three concrete issues rather than masking
+them with retries: azd rejects hook files outside its project directory (the
+hook now lives under `agents/hooks`); replacement keys need a unique alias
+(default is now the output filename stem); and "evidence identifier" was
+ambiguous with the native citation `ref_id` (the consumer now explicitly asks
+for the document's recovery verification code). Strict fact/source checks
+were retained.
+
+The three local skips require the full pinned LiteLLM package; native gateway
+schema/registry/auth checks were exercised in the actual deployed image.
+Existing dependency warnings and production limitations below still apply.
+Search, semantic retrieval, private networking and model calls are billable.
+
+See [deployment and consumer commands](foundry-iq.md).
+
+## Earlier clean-deployment baseline
+
 Validation date: **2026-11-30**. New deployment prefix: **fagr1130**.
 Started from a clean Git clone and new local Terraform states. No previous
 demo's infrastructure, images, Entra app registrations, application credentials

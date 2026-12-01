@@ -13,6 +13,12 @@ APIM and reserved internal IP addresses. This directory owns Kubernetes only.
 | `platform/overlays/dedicated-service` | `gateway-dedicated` | Separate application workload identity |
 | `platform/overlays/delegated-user` | `gateway-user` | Model workload identity; delegated MCP/agents |
 
+Every standard profile also registers the required Foundry IQ KB. Its
+`FOUNDRY_IQ_MCP_URL` is the exact Terraform-exported private Search KB endpoint,
+including the API-version query. IQ uses that profile's gateway workload
+identity and Search reader role; the delegated profile does not perform Search
+user OBO. See [IQ setup and consumption](foundry-iq.md).
+
 Every namespace has ServiceAccounts `litellm`, `fastmcp`, `blob-seed`. Federate
 each exact `system:serviceaccount:<namespace>:<name>` with its intended Azure identity;
 do not reuse the reader identity for the seed writer. A dedicated profile needs
@@ -51,6 +57,9 @@ Required settings from infrastructure and application registration:
   principal object IDs in `MCP_ALLOWED_PRINCIPAL_IDS`. Both allowlists enforced.
 * `BLOB_ACCOUNT_URL`, existing `BLOB_CONTAINER`; grant reader identity Blob Data
   Reader and seed identity Blob Data Contributor at that container only.
+* `FOUNDRY_IQ_MCP_URL`: native Foundry IQ KB MCP endpoint from Terraform.
+  Keep the exact configured knowledge-base path and API-version query. Search
+  tokens are acquired by the gateway workload identity, never supplied here.
 * Delegated: `OBO_TENANT_ID`, confidential app `OBO_CLIENT_ID`,
   `OBO_INPUT_AUDIENCE`, consumer app IDs in `OBO_ALLOWED_CLIENT_IDS`, user object
   IDs in `OBO_ALLOWED_PRINCIPAL_IDS`, and `OBO_REQUIRED_SCOPE=access_as_user`.
@@ -257,6 +266,11 @@ kubectl kustomize .local\user-live
 # None of these rendered outputs may contain REPLACE_ or 192.0.2.0/24.
 python scripts\bootstrap_platform_secrets.py --profile shared --context $aksContext --admin-key-file .local\shared-admin-key
 kubectl --kubeconfig .local\kubeconfig --context $aksContext apply -k .local\shared-live
+kubectl --kubeconfig .local\kubeconfig --context $aksContext -n gateway-shared rollout status deployment/fastmcp --timeout=180s
+# Required first-deployment IQ preparation uses this ready private network hop.
+python -m lifecycle.foundry_iq --contract .local\infrastructure.json --apply
+if ($LASTEXITCODE -ne 0) { throw "Required Foundry IQ preparation failed" }
+kubectl --kubeconfig .local\kubeconfig --context $aksContext -n gateway-shared rollout restart deployment/litellm
 .\platform\wait-ready.ps1 -Profile shared-service
 python scripts\bootstrap_platform_secrets.py --profile dedicated --context $aksContext --admin-key-file .local\dedicated-admin-key
 kubectl --kubeconfig .local\kubeconfig --context $aksContext apply -k .local\dedicated-live

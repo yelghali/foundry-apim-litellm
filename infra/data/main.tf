@@ -243,6 +243,16 @@ output "contract" {
     blob_account_url                  = azurerm_storage_account.mcp.primary_blob_endpoint
     blob_container                    = azurerm_storage_container.mcp.name
     blob_account_id                   = azurerm_storage_account.mcp.id
+    subscription_id                   = var.subscription_id
+    tenant_id                         = var.tenant_id
+    search_id                         = azurerm_search_service.knowledge.id
+    search_endpoint                   = "https://${azurerm_search_service.knowledge.name}.search.windows.net"
+    search_api_version                = local.search_api_version
+    knowledge_container               = azurerm_storage_container.knowledge.name
+    knowledge_index                   = local.knowledge_index_name
+    knowledge_source                  = local.knowledge_source_name
+    knowledge_base                    = local.knowledge_base_name
+    foundry_iq_mcp_url                = "https://${azurerm_search_service.knowledge.name}.search.windows.net/knowledgebases/${local.knowledge_base_name}/mcp?api-version=${local.search_api_version}"
   }
 }
 output "runtime_secrets" {

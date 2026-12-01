@@ -26,6 +26,22 @@ They print only URLs, protocol operations, and success summaries, not headers,
 tokens, backend claims, or complete server payloads. Redirects are rejected.
 Use only a gateway endpoint approved by your administrator.
 
+## Foundry IQ: indexed evidence and a grounded answer
+
+The [Foundry IQ example](../examples/foundry_iq.py) is part of the standard
+demo. With the three common gateway variables already set, run:
+
+```powershell
+python .\examples\foundry_iq.py
+```
+
+It invokes the registered KB through `/iq/mcp`, verifies actual indexed
+evidence/source information, and uses `enterprise-chat` for a grounded answer.
+It needs a newly issued consumer key with the `foundry-iq` MCP object permission;
+an existing Blob-only key is not enough. See the [IQ deployment guide](foundry-iq.md).
+IQ retrieval uses the profile's workload identity, including on the delegated
+user profile; this does not add user-level document ACL enforcement.
+
 ## Hosted A2A only: background or blocking
 
 Set the three common variables above for one deployed profile. These focused

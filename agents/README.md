@@ -1,8 +1,30 @@
-# Phase 3: deploy agents with azd
+# Phase 3: prepare Foundry IQ and deploy agents with azd
 
 Terraform owns the Foundry account/project/model/registry/networking.
 This project **references that existing project** and deploys agent versions.
 Do not run `azd up` or `azd down` as an infrastructure shortcut.
+
+## Required Foundry IQ preparation
+
+The project-level `predeploy` hook in [azure.yaml](azure.yaml) runs
+[`Initialize-FoundryIQ.ps1`](hooks/Initialize-FoundryIQ.ps1) before
+`azd deploy`. It uses this repository's `.venv` and exported Terraform
+contract to seed the IQ sample documents, prepare the Search indexing pipeline,
+and ensure the real knowledge source/KB is usable. It does not create Azure
+infrastructure or silently fall back to direct Blob reads.
+
+The shared platform must already be Ready for the private operator network
+hop. Install the documented dependencies and keep the required private
+connectivity/RBAC available. A failed IQ preparation stops deployment.
+You can run the exact same declared hook independently from the repo root:
+
+```powershell
+azd -C agents hooks run predeploy
+```
+
+This is the standard demo lifecycle, not an optional command or feature flag.
+The [IQ guide](../docs/foundry-iq.md) explains the index, KB, identity boundaries,
+registration and separate consumer.
 
 ## Build a new hosted image
 
@@ -87,7 +109,8 @@ If endpoint/card publication is not performed by the installed extension,
 use the explicit native command `azd ai agent endpoint update hosted`.
 If prompt endpoint publication is not supported there, the separately
 documented lifecycle publication command configures it after deployment.
-No custom provisioning hook is embedded in this project.
+The declared IQ `predeploy` data-plane preparation is separate from native
+Foundry agent publication; it does not provision infrastructure.
 
 The explicit `infra.provider: microsoft.foundry` selects azd's Foundry provider,
 not an implicit Bicep template. The project service has an existing `endpoint`

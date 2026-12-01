@@ -27,6 +27,13 @@ general_settings:
   agent_access_default_deny: true
   disable_spend_logs: true
 mcp_servers:
+  foundry_iq:
+    server_id: foundry-iq
+    mcp_info: {server_name: foundry-iq}
+    alias: iq
+    url: os.environ/FOUNDRY_IQ_MCP_URL
+    transport: http
+    allow_all_keys: false
   blob:
     url: os.environ/FASTMCP_URL
     transport: http

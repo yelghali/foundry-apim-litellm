@@ -33,11 +33,15 @@ def main():
     parser.add_argument("--admin-url", default="https://localhost:4400")
     parser.add_argument("--certificate", required=True, help="Local TLS CA certificate for the gateway tunnel.")
     parser.add_argument("--output", required=True)
+    parser.add_argument("--key-alias", help="Unique LiteLLM key alias; defaults to the output filename stem.")
     args = parser.parse_args()
     parsed = urlsplit(args.admin_url)
     if parsed.scheme != "https" or parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path not in {"", "/"}:
         raise ValueError("Use the explicit private HTTPS loopback admin tunnel")
     target = Path(args.output)
+    key_alias = (args.key_alias if args.key_alias is not None else target.stem).strip()
+    if not key_alias:
+        raise ValueError("Key alias must not be empty")
     if target.exists():
         raise FileExistsError("Refusing to overwrite an existing issued key file")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -59,11 +63,14 @@ def main():
         servers = mcp_response.json()
         if isinstance(servers, dict):
             servers = servers.get("mcp_servers", servers.get("data", []))
-        mcp_ids = [s["server_id"] for s in servers if s.get("server_name", s.get("name")) == "blob"]
-        if len(mcp_ids) != 1:
-            raise RuntimeError("The fixed Blob MCP server must be registered before issuing a key")
+        mcp_ids = []
+        for name in ("blob", "foundry_iq"):
+            matches = [s["server_id"] for s in servers if s.get("server_name", s.get("name")) == name]
+            if len(matches) != 1:
+                raise RuntimeError(f"The fixed {name} MCP server must be registered before issuing a key")
+            mcp_ids.extend(matches)
         response = session.post(args.admin_url + "/key/generate", json={
-            "key_alias": "demo-consumer",
+            "key_alias": key_alias,
             "models": ["enterprise-chat", "hosted-agent-responses", "prompt-agent-responses"],
             "object_permission": {"agents": permitted, "mcp_servers": mcp_ids},
         }, verify=args.certificate, timeout=60)

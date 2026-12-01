@@ -11,12 +11,12 @@ Azure infrastructure and model calls are billable.
 |---|---|---|
 | 0. Tools and sign-in | Commands below | Explicit subscription/tenant; Python dependencies installed |
 | 1. Register Entra apps | [Registration](../lifecycle/README.md#new-entra-registrations-before-platform-settings) | New gateway/MCP/public-client IDs and explicit consent; no dependency on infrastructure or a running pod |
-| 2. Infrastructure | [Terraform](infrastructure.md) | Five states; two VNets; fresh AKS, managed PostgreSQL, private Foundry/ACR/Blob/Key Vault and APIM |
-| 3. Shared/dedicated platform | [Kubernetes](platform.md) | Newly built images, edited local overlays, Secrets and Ready pods |
+| 2. Infrastructure | [Terraform](infrastructure.md) | Five states; two VNets; AKS, PostgreSQL, private Foundry/ACR/Blob/Key Vault, required IQ/Search and APIM |
+| 3. Shared/dedicated platform and IQ | [Kubernetes](platform.md) | Apply YAML, wait for the private FastMCP operator hop, seed/index IQ, then require Ready gateways |
 | 4. Delegated credential/platform | [Credential and user login](../lifecycle/README.md#delegated-credential-after-shared-platform) | Credential stored in private Key Vault, user profile bootstrapped, actual user authorization |
-| 5. Agents | [azd](../agents/README.md) | Hosted/prompt versions in the existing private project; runtime model/MCP authorization |
+| 5. IQ and agents | [azd](../agents/README.md) | Required `predeploy` seeds Blob, runs the indexer and prepares IQ source/KB; hosted/prompt versions and runtime permissions |
 | 6. Gateway registration | [Lifecycle](../lifecycle/registration/README.md) | Explicit agent URLs registered; rolled-out gateways; restricted consumer keys |
-| 7. End-to-end tests | [Consumers](consumers.md) | Model, actual Blob/identity, both Responses endpoints, blocking and async A2A |
+| 7. End-to-end tests | [Consumers](consumers.md) and [Foundry IQ](foundry-iq.md) | Model, Blob/identity, indexed IQ evidence/grounded answer, both Responses endpoints, blocking and async A2A |
 
 Entra app registration precedes infrastructure: APIM requires its own gateway
 API audience, and MCP requires its resource app ID. Service callers request
@@ -74,6 +74,11 @@ Follow the linked guide completely before advancing. Preview manifests and
 Terraform/azd plans, then apply deliberately. Registration comes after agent
 publication; a valid consumer key comes after registration. Loading a UI or
 receiving a Task ID alone does not pass the end-to-end checks.
+On the first deployment, IQ preparation needs only the shared FastMCP pod for
+private operator connectivity, not a fully initialized LiteLLM registry.
+The platform guide prepares IQ before its final gateway-readiness check.
+The azd hook repeats the same idempotent preparation later; it does not depend
+on a previously deployed agent.
 
 For private data-plane operations use an approved VNet-connected runner, or
 the explicitly temporary [operator connection](private-operator.md). This is

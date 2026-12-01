@@ -1,0 +1,8 @@
+Knowledge demo access guide
+
+Foundry IQ reads these documents from the private knowledge-data Blob container.
+An Azure AI Search native Blob indexer extracts the text into demo-knowledge.
+A searchIndex knowledge source supplies the native Foundry IQ knowledge base.
+LiteLLM exposes that knowledge base as the foundry-iq MCP server with alias iq.
+All demo profiles use an explicitly authorized service workload identity for IQ.
+This sample does not implement document-level delegated-user access control.

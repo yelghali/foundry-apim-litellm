@@ -19,6 +19,8 @@ Backend VNet
     LiteLLM -------- private endpoint -> Azure PostgreSQL Flexible Server (TLS)
       |                  Managed Azure service; NOT a PostgreSQL pod
       |------ private FastMCP -------- private Blob
+      |------ Foundry IQ KB (native MCP)
+      |          `-- Azure AI Search index <-- Blob indexer <-- demo documents
       |
       `------ Foundry private endpoints
                  |-- private model
@@ -28,24 +30,39 @@ Backend VNet
                        Private image registry, model and MCP access
 ```
 
-Foundry and PostgreSQL are managed Azure services. Private endpoints and
+Foundry, Azure AI Search and PostgreSQL are managed Azure services. Private endpoints and
 supported network injection connect them to the backend VNet; they are not
 AKS workloads. APIM does not directly invoke the model, agent or database.
+It does not bypass LiteLLM to query the IQ knowledge base either.
 
 ## Five phases, five clear responsibilities
 
 | Phase | Native tool/files first | What it owns |
 |---|---|---|
-| **1. Infrastructure** | [Separate Terraform roots](infra) | Network, AKS, managed PostgreSQL/data, Foundry and separate APIM |
+| **1. Infrastructure** | [Separate Terraform roots](infra) | Network, AKS, managed PostgreSQL/data, Foundry IQ/Search and separate APIM |
 | **2. Platform** | [Plain Kubernetes YAML/Kustomize](platform) | LiteLLM, private FastMCP, services, workload identity bindings and configuration |
-| **3. Agents** | [azd azure.yaml](agents/azure.yaml) | Hosted/prompt agent versions in the existing Terraform-owned project |
+| **3. Knowledge and agents** | [azd azure.yaml](agents/azure.yaml) | Required IQ preparation hook, then hosted/prompt agent versions in the existing Terraform-owned project |
 | **4. Registration** | [Explicit lifecycle files/commands](lifecycle) | Publish any unsupported endpoint metadata, register agents and issue scoped consumer keys |
-| **5. Consumption** | [Independent Python examples](examples) | Models, MCP, agent Responses and blocking/background A2A |
+| **5. Consumption** | [Independent Python examples](examples) | Models, Blob MCP, Foundry IQ retrieval/grounded answer, agent Responses and blocking/background A2A |
 
 No phase silently creates resources owned by another. There is no `render.py`,
 no Kubernetes PostgreSQL deployment and no authentication sidecar.
-Small custom operator scripts are explicit **after infrastructure/platform**
-steps, not hidden provisioning hooks.
+Small custom operator scripts run **after infrastructure/platform** steps.
+The declared azd `predeploy` hook prepares the required Foundry IQ data plane;
+it creates no infrastructure and fails deployment if indexing/KB setup fails.
+
+## Foundry IQ is included
+
+The standard demo includes a private Azure AI Search service, Blob-indexed
+sample documents, a Search-index knowledge source and a real Foundry IQ
+knowledge base. LiteLLM exposes the KB's native MCP tool at `/iq/mcp`;
+consumers do not receive Search credentials or call a substitute RAG server.
+
+Follow [Foundry IQ: deploy, index, expose and consume](docs/foundry-iq.md).
+The standalone example first retrieves actual indexed evidence through
+APIM/LiteLLM, checks its source, then asks the normal LiteLLM model route for
+a grounded answer. All profiles use the gateway workload identity for IQ;
+this is not document-level user authorization or delegated Search OBO.
 
 ## Before starting
 
@@ -177,6 +194,7 @@ using `previous_response_id` is not certified by these tests.
 | Service A2A workload federation | Native LiteLLM OIDC |
 | Delegated MCP OBO | Native LiteLLM Entra token exchange |
 | Workload MCP | Custom in-process renewable-token HTTP auth |
+| Foundry IQ KB | Native knowledge-base MCP and Blob indexing; scoped workload-token attachment uses the same in-process MCP auth extension |
 | Agent Responses | Custom pre-call callback, fixed endpoint and preview URL compatibility |
 | Agent user OBO | Custom in-process assertion validation/token exchange |
 | GetTask forwarding | Pinned compatibility wrapper correcting legacy normalization |

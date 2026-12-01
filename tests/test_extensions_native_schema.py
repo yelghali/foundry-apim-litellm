@@ -58,3 +58,16 @@ def test_native_mcp_model_accepts_flat_entra_obo_configuration():
     assert server.token_exchange_profile == "entra_obo"
     assert server.client_secret == "test-not-a-real-secret"
     assert not server.allow_all_keys
+
+
+def test_native_iq_registry_key_and_stable_identifier_are_valid():
+    pinned_runtime()
+    from litellm.proxy.mcp_server.mcp_server_manager import (
+        _pinned_config_server_id,
+        _validate_config_server_names,
+    )
+
+    _validate_config_server_names({"foundry_iq": {"alias": "iq"}})
+    assert _pinned_config_server_id("foundry-iq", "foundry_iq") == "foundry-iq"
+    with pytest.raises(Exception, match="cannot contain"):
+        _validate_config_server_names({"foundry-iq": {"alias": "iq"}})

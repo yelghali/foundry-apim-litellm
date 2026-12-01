@@ -3,6 +3,12 @@
 This directory does not create VNets, AKS, Foundry, PostgreSQL or images.
 Entra application registration is an early prerequisite for platform settings.
 Agent publication/registration and consumer keys are later operations.
+The standard deployment also runs [Foundry IQ preparation](../docs/foundry-iq.md)
+through the visible azd `predeploy` hook. It owns sample ingestion and the Search
+data-plane definitions, not Terraform infrastructure. Agent registration and
+consumer-key issuance must preserve/grant the `foundry_iq` MCP registration
+(stable server ID `foundry-iq`) as well
+as the existing `blob` server.
 
 ## New Entra registrations before platform settings
 
@@ -234,6 +240,11 @@ python -m lifecycle.issue_consumer_key --admin-url https://localhost:5440 `
 The script obtains the actual registered agent/MCP IDs, restricts permissions,
 refuses missing registrations, and never prints the generated key. It sets an
 owner-only file ACL on Windows (revoking the new key if protection fails).
+The mandatory MCP registrations are `blob` and `foundry_iq`. After upgrading a
+running demo, issue a replacement consumer key only after both are registered;
+do not assume an old Blob-only key gains IQ permission. Keep the old credential
+until its replacement is tested, then revoke it through native LiteLLM key
+administration. Never use an admin key to make an IQ consumer test pass.
 Use the matching namespace, certificate and key for the dedicated/user profiles.
 Use local output files `.local\consumer-dedicated.key` and
 `.local\consumer-user.key`, respectively; the consumer commands expect these
