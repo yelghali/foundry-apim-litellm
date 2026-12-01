@@ -94,3 +94,12 @@ values. Each consumer example can be copied independently with its requirements;
 it requires no deployment scripts, Azure SDK, token cache or Kubernetes client.
 
 See the [validation receipt](validation.md) for measured coverage and limitations.
+
+## Additional scenario: document-permission-aware IQ
+
+After the standard IQ scenario passes, follow the
+[separate document-ACL scenario](foundry-iq-acl.md). It uses a different protected
+index and KB, and a real delegated Search user token in addition to the normal
+gateway caller credentials. It demonstrates configured index scope and native
+per-document allow/deny without changing `/iq/mcp` into a user-delegated route.
+No new confidential-client secret is needed for this explicit user-proof flow.

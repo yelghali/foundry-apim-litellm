@@ -64,6 +64,13 @@ APIM/LiteLLM, checks its source, then asks the normal LiteLLM model route for
 a grounded answer. All profiles use the gateway workload identity for IQ;
 this is not document-level user authorization or delegated Search OBO.
 
+The separate [IQ document-ACL scenario](docs/foundry-iq-acl.md) adds a protected
+KB/index and `/iq-acl/mcp`. It keeps service authorization on workload identity
+while supplying a real delegated Search user token for native document
+permission evaluation. The original `/iq/mcp` scenario is unchanged.
+KB source/index scoping and document ACLs are different controls; the guide
+explains and tests both.
+
 ## Before starting
 
 **New deployment:** start with the [from-scratch walkthrough](docs/deploy-from-scratch.md).

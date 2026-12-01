@@ -1,5 +1,86 @@
 # Fresh-checkout Azure validation
 
+## 2026-12-01: separate native document-ACL scenario
+
+The existing service-only IQ flow was retested successfully through both public
+APIM profiles before adding ACLs. Actual Search operation RBAC was independently
+verified: a valid Search-audience workload token from the unprivileged Blob seed
+writer received **403**, while the gateway query identities have **Search Index
+Data Reader**, not document-contributor/elevated-read roles.
+
+The separate `/iq-acl/mcp` scenario uses native **`2026-10-01`** Search, KB
+retrieve and MCP APIs. Its fixed source is `demo-acl-source`, pointing only to
+`demo-knowledge-acl`. Native permission filtering is enabled on that index.
+The same real delegated Search user was tested with workload-identity operation
+authentication, without Search keys, confidential-client secrets, fake user
+claims, elevated reads or application-side document filtering.
+
+| Native grant state, same user | `ACL-ALLOW-742` | `ACL-DENY-913` | Excluded `ACL-OUTSIDE-628` |
+|---|---|---|---|
+| Initial | Present | Absent | Absent |
+| Grants swapped | Absent | Present | Absent |
+| Original grants restored | Present | Absent | Absent |
+
+Every row passed on **direct Search, KB retrieve and native MCP**. A separate
+direct-index positive control returned the same-user-granted excluded sentinel
+from `demo-knowledge-acl-excluded`; the scoped KB never returned it. This
+distinguishes KB index scoping from document ACL enforcement and from a missing
+or unsearchable control document. Both indexes were restored to their original
+demo grants after verification.
+
+### Public APIM/LiteLLM acceptance
+
+- Both **shared** and **dedicated** endpoints passed the standalone
+  [ACL consumer](../examples/foundry_iq_acl.py), using newly issued restricted
+  keys with `--include-iq-acl`, an app-only gateway caller token and an actual
+  delegated Search user token.
+- Allowed fact/source evidence was returned; denied-topic and excluded-index
+  queries never returned their forbidden markers. Semantic retrieval can
+  return authorized unrelated content, so empty results were not falsely
+  required as the definition of denial.
+- Following valid MCP initialization, subsequent requests with missing,
+  invalid, app-only Search, or wrong-audience delegated user proofs each
+  received **401**; successful initialization did not remove the proof check.
+- An existing key without the ACL MCP grant received **403**.
+- An elevated-read header attempt received **403**.
+- Concurrent valid/invalid requests through public APIM remained isolated:
+  valid proofs succeeded and missing/invalid proofs failed.
+- Private native gateway verification passed across all three profiles,
+  including logging redaction and per-request proof enforcement. This is not
+  a claim that the earlier delegated gateway's separate OBO user-login
+  acceptance has been completed.
+- After the ACL upgrade, both original service IQ consumers still passed
+  retrieval/grounded answers, and the original shared model/Blob/Responses/
+  blocking/background A2A suite passed.
+
+All six runtime Deployments remain Ready. The explicit two-token user-proof
+flow requires no new Entra confidential-client credential. Existing LiteLLM
+consumer keys and PostgreSQL credentials are separate, unchanged dependencies.
+
+### Source/infrastructure validation and limitation
+
+**181 tests passed, 3 skipped, 75 subtests passed**; dependency integrity passed.
+All five Terraform roots passed formatting/validation. APIM's refreshed plan
+has **zero changes**.
+
+The two index-scoped publisher role assignments were deployed through a saved,
+additive Terraform target plan (2 additions, no changes/deletions); contract
+outputs were then persisted. The final **full data-root refresh is not
+certified drift-free**: existing `azapi_resource` Key Vault secret metadata
+reads requested a legacy ARM audience and received an interactive operator
+claims challenge. No login policy was bypassed, default account changed or
+failed refresh relabeled as success. Reauthenticate the intended operator and
+rerun the full data plan before an unrelated infrastructure change. Runtime
+Search/user-token operations and all ACL tests above succeeded independently.
+
+The verified case is **native user-ID ACLs with trusted synthetic push
+ingestion**. Automatic ADLS/file ACL ingestion, Blob container RBAC inheritance,
+group-expansion behavior, source permission-refresh latency, and two distinct
+real human users' concurrent retrieval are not certified by these tests.
+The existing dependency alerts/production warnings below still apply.
+
+See the [ACL setup, token and consumer guide](foundry-iq-acl.md).
+
 ## 2026-12-01: integrated Foundry IQ
 
 Foundry IQ is now part of the standard Terraform/platform/azd/registration demo,

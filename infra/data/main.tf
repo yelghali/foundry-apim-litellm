@@ -252,6 +252,12 @@ output "contract" {
     knowledge_index                   = local.knowledge_index_name
     knowledge_source                  = local.knowledge_source_name
     knowledge_base                    = local.knowledge_base_name
+    knowledge_acl_index               = local.knowledge_acl_index_name
+    knowledge_acl_source              = local.knowledge_acl_source_name
+    knowledge_acl_base                = local.knowledge_acl_base_name
+    knowledge_acl_excluded_index      = local.knowledge_acl_excluded_index_name
+    knowledge_acl_api_version         = local.knowledge_acl_api_version
+    foundry_iq_acl_mcp_url            = "https://${azurerm_search_service.knowledge.name}.search.windows.net/knowledgebases/${local.knowledge_acl_base_name}/mcp?api-version=${local.knowledge_acl_api_version}"
     foundry_iq_mcp_url                = "https://${azurerm_search_service.knowledge.name}.search.windows.net/knowledgebases/${local.knowledge_base_name}/mcp?api-version=${local.search_api_version}"
   }
 }

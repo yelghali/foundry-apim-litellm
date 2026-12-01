@@ -42,6 +42,11 @@ an existing Blob-only key is not enough. See the [IQ deployment guide](foundry-i
 IQ retrieval uses the profile's workload identity, including on the delegated
 user profile; this does not add user-level document ACL enforcement.
 
+The [separate document-ACL scenario](foundry-iq-acl.md) adds `/iq-acl/mcp` and
+requires an actual delegated Search user token for native document filtering.
+Do not pass a user object ID, reuse a gateway-audience token as the Search user
+proof, or treat a successful service-only IQ test as proof of document ACLs.
+
 ## Hosted A2A only: background or blocking
 
 Set the three common variables above for one deployed profile. These focused

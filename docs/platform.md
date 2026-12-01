@@ -18,6 +18,9 @@ Every standard profile also registers the required Foundry IQ KB. Its
 including the API-version query. IQ uses that profile's gateway workload
 identity and Search reader role; the delegated profile does not perform Search
 user OBO. See [IQ setup and consumption](foundry-iq.md).
+The separate [ACL route](foundry-iq-acl.md) adds native document permission
+evaluation using a delegated Search user proof while retaining workload
+identity for the gateway's own Search authorization.
 
 Every namespace has ServiceAccounts `litellm`, `fastmcp`, `blob-seed`. Federate
 each exact `system:serviceaccount:<namespace>:<name>` with its intended Azure identity;

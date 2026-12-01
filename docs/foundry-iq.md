@@ -166,6 +166,11 @@ Do not upload confidential documents and assume this example enforces their
 individual user permissions. A separate permission-filtering design and tests
 are required before indexing user-sensitive content.
 
+See the separate [native document-ACL scenario](foundry-iq-acl.md) for a
+protected index/KB, delegated Search user proof, and explicit allow/deny and
+excluded-index checks. Do not mix its protected documents into this
+service-only KB.
+
 The demo uses minimal/extractive KB retrieval: no separate query-planning
 model deployment is required. Grounded answer generation is the explicit
 LiteLLM model call in the consumer. Search/semantic retrieval and model usage

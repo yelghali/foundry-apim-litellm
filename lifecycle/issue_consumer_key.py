@@ -34,6 +34,8 @@ def main():
     parser.add_argument("--certificate", required=True, help="Local TLS CA certificate for the gateway tunnel.")
     parser.add_argument("--output", required=True)
     parser.add_argument("--key-alias", help="Unique LiteLLM key alias; defaults to the output filename stem.")
+    parser.add_argument("--include-iq-acl", action="store_true",
+                        help="Also grant the separate delegated-document ACL MCP scenario.")
     args = parser.parse_args()
     parsed = urlsplit(args.admin_url)
     if parsed.scheme != "https" or parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path not in {"", "/"}:
@@ -64,7 +66,7 @@ def main():
         if isinstance(servers, dict):
             servers = servers.get("mcp_servers", servers.get("data", []))
         mcp_ids = []
-        for name in ("blob", "foundry_iq"):
+        for name in ("blob", "foundry_iq") + (("foundry_iq_acl",) if args.include_iq_acl else ()):
             matches = [s["server_id"] for s in servers if s.get("server_name", s.get("name")) == name]
             if len(matches) != 1:
                 raise RuntimeError(f"The fixed {name} MCP server must be registered before issuing a key")

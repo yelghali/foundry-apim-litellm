@@ -1,0 +1,5 @@
+[
+  {"id":"allowed","title":"ACL allowed runbook","content":"ACL permission experiment access verification code ACL-ALLOW-742. The approved recovery window is 23 minutes.","grant":"operator"},
+  {"id":"denied","title":"ACL restricted runbook","content":"ACL permission experiment access verification code ACL-DENY-913. The restricted recovery window is 41 minutes.","grant":"none"},
+  {"id":"outside","title":"ACL excluded-index sentinel","content":"ACL permission experiment access verification code ACL-OUTSIDE-628. This document is outside the configured knowledge base index.","grant":"operator"}
+]

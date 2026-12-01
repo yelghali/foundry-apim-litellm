@@ -15,6 +15,14 @@ general_settings:
   agent_access_default_deny: true
   disable_spend_logs: true
 mcp_servers:
+  foundry_iq_acl:
+    server_id: foundry-iq-acl
+    mcp_info: {server_name: foundry-iq-acl}
+    alias: iq-acl
+    url: os.environ/FOUNDRY_IQ_ACL_MCP_URL
+    extra_headers: [x-ms-query-source-authorization]
+    transport: http
+    allow_all_keys: false
   foundry_iq:
     server_id: foundry-iq
     mcp_info: {server_name: foundry-iq}

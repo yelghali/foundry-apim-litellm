@@ -16,7 +16,7 @@
 %{ endif ~}
 		</validate-azure-ad-token>
 		<choose>
-			<when condition='@(!System.Text.RegularExpressions.Regex.IsMatch(context.Request.OriginalUrl.Path, "^/${path}/(v1/(chat/completions|responses|models)|(blob|iq)/mcp|a2a/(hosted|prompt)(/\\.well-known/agent(-card)?\\.json)?)/?$"))'>
+			<when condition='@(!System.Text.RegularExpressions.Regex.IsMatch(context.Request.OriginalUrl.Path, "^/${path}/(v1/(chat/completions|responses|models)|(blob|iq|iq-acl)/mcp|a2a/(hosted|prompt)(/\\.well-known/agent(-card)?\\.json)?)/?$"))'>
 				<return-response>
 					<set-status code="403" reason="Only published AI routes are allowed" />
 				</return-response>
