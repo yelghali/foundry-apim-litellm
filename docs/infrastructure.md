@@ -150,6 +150,7 @@ Write-Vars foundry @{
   litellm_principal_id = $aks.identities.litellm.principal_id
   additional_model_principal_ids = @($aks.identities.'litellm-dedicated'.principal_id)
   aks_kubelet_principal_id = $aks.kubelet_principal_id
+  log_analytics_workspace_id = $aks.log_analytics_workspace_id
   model_capacity = 10
 }
 # Initialize/apply data and Foundry, then export the contract.
@@ -157,7 +158,19 @@ pwsh -File infra\export-contract.ps1
 az aks get-credentials --resource-group $aks.resource_group_name --name $aks.name --file .local\kubeconfig
 kubelogin convert-kubeconfig --login azurecli --kubeconfig .local\kubeconfig
 kubectl --kubeconfig .local\kubeconfig get nodes
+kubectl --kubeconfig .local\kubeconfig apply -f infra\aks\container-azm-ms-agentconfig.yaml
 ```
+
+The AKS root now owns the audit Log Analytics workspace and managed-identity
+Azure Monitor collection resources. Pass its exact
+`contract.log_analytics_workspace_id` to the Foundry root as shown above;
+do not confuse the workspace ARM ID with its customer/query GUID.
+Foundry diagnostics use the same explicit destination. See
+[logging deployment, privacy and verified queries](logging.md).
+The collector ConfigMap belongs in `kube-system`, outside namespace-transformed
+profile overlays. The DCR's strict audit-only ingestion transform is the sink
+boundary during initial AKS bootstrap; this ConfigMap adds collection-side
+defense after the cluster is reachable.
 
 Using those **new** applications-only registrations, configure APIM
 with the gateway's actual token audience, not ARM or an old application GUID.

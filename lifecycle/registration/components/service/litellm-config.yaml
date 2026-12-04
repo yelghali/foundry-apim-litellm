@@ -18,7 +18,8 @@ model_list:
         agent_reference: {type: agent_reference, name: demo-prompt}
 litellm_settings:
   enable_azure_ad_token_refresh: true
-  callbacks: [request_policy.policy]
+  callbacks: [audit.logger, request_policy.policy]
+  num_retries: 0
   set_verbose: false
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY

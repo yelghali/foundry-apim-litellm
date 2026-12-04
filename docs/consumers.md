@@ -47,6 +47,20 @@ requires an actual delegated Search user token for native document filtering.
 Do not pass a user object ID, reuse a gateway-audience token as the Search user
 proof, or treat a successful service-only IQ test as proof of document ACLs.
 
+## Inference audit/correlation check
+
+With the same approved gateway endpoint/token/restricted-key variables:
+
+```powershell
+python .\examples\inference_logging.py --case success --output .local\audit-success.json
+```
+
+The receipt contains client/gateway IDs and outcome metadata, not credentials
+or prompt/response content. See the [logging guide](logging.md) before testing
+blocked/filtered cases: those require the isolated harmless provider policy,
+not the ordinary model deployment. The existing MCP/A2A consumers are not a
+claim of full inference-content auditing for those different protocols.
+
 ## Hosted A2A only: background or blocking
 
 Set the three common variables above for one deployed profile. These focused

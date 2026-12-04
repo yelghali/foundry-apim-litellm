@@ -103,3 +103,11 @@ index and KB, and a real delegated Search user token in addition to the normal
 gateway caller credentials. It demonstrates configured index scope and native
 per-document allow/deny without changing `/iq/mcp` into a user-delegated route.
 No new confidential-client secret is needed for this explicit user-proof flow.
+
+## Logging and request correlation
+
+Follow [logging and customer correlation](logging.md) for the standard
+metadata-only audit stream and Azure collection. Prompt/response text is not
+silently enabled: use the isolated synthetic validation fixture to verify
+content capture and real provider filtering. Keep the approved metadata-only
+setting on normal demo traffic unless the operator explicitly changes it.

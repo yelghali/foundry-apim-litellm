@@ -1,0 +1,108 @@
+// Scope: the AKS root's log_analytics_workspace_customer_id (not its ARM ID).
+// CLI: az monitor log-analytics query --workspace <customer-id> --subscription <lab-subscription> --analytics-query "<query>"
+// Minimum built-in role: Log Analytics Reader on the workspace (or inherited).
+// Capture is metadata-only by default. Never project optional content or whole
+// native properties bags into a shared dashboard without a separate privacy review.
+
+// Gateway requests, including failures and content-filter outcomes.
+ContainerLogV2
+| where TimeGenerated > ago(1h)
+| where PodNamespace in ("gateway-shared", "gateway-dedicated", "gateway-user")
+| extend audit = parse_json(tostring(LogMessage))
+| where tostring(audit.schema) == "gateway.audit.v1"
+| project TimeGenerated, PodNamespace, PodName,
+          gateway_request_id=tostring(audit.gateway_request_id),
+          backend_request_id=tostring(audit.backend_request_id),
+          client_request_id=tostring(audit.client_request_id),
+          status_code=toint(audit.status_code), outcome=tostring(audit.outcome),
+          route=tostring(audit.route), model=tostring(audit.model),
+          caller=audit.caller, content_filter=audit.content_filter,
+          latency_ms=todouble(audit.latency_ms)
+| order by TimeGenerated desc
+
+// Failure/filter triage without displaying prompts, responses or error messages.
+ContainerLogV2
+| where TimeGenerated > ago(1h)
+| extend audit = parse_json(tostring(LogMessage))
+| where tostring(audit.schema) == "gateway.audit.v1"
+| where toint(audit.status_code) >= 400
+    or tostring(audit.outcome) contains "filter"
+    or tostring(audit.content_filter.finish_reason) == "content_filter"
+| project TimeGenerated, gateway_request_id=tostring(audit.gateway_request_id),
+          backend_request_id=tostring(audit.backend_request_id),
+          client_request_id=tostring(audit.client_request_id),
+          status_code=toint(audit.status_code), outcome=tostring(audit.outcome),
+          caller=audit.caller, content_filter=audit.content_filter,
+          error_code=tostring(audit.error.code), inner_error_code=tostring(audit.error.innererror_code)
+| order by TimeGenerated desc
+
+// Native Foundry diagnostics. ARM discovers actual supported category names.
+// AzureOpenAIRequestResponse is NOT an enabled category on this AIServices account.
+// RequestResponse/Audit/usage records are not a guarantee of prompt/response bodies.
+AzureDiagnostics
+| where TimeGenerated > ago(1h)
+| where ResourceProvider == "MICROSOFT.COGNITIVESERVICES"
+| where Category in ("RequestResponse", "Audit", "AzureOpenAIRequestUsage")
+| extend native = parse_json(tostring(column_ifexists("properties_s", "")))
+| project TimeGenerated, Category, OperationName, CorrelationId,
+          ResultType, ResultSignature,
+          deployment=tostring(native.modelDeploymentName),
+          stream_type=tostring(native.streamType),
+          prompt_tokens=tolong(native.promptTokens),
+          completion_tokens=tolong(native.completionTokens),
+          generated_tokens=tolong(native.generatedTokens)
+| order by TimeGenerated desc
+
+// VERIFIED LIVE: AzureDiagnostics.CorrelationId equals the Azure model backend's
+// apim-request-id response header (despite its name, customer APIM is NOT required).
+// It did not equal x-request-id in the verified chat/Responses requests.
+// The caller-supplied x-ms-client-request-id is retained in gateway audit, but
+// was NOT observed in native diagnostic metadata; do not join on its echo.
+// Native diagnostics can arrive minutes later; an absent join is not proof of
+// failure. No guarantee that every request/category has a matching native row.
+// VERIFIED CAVEAT: a real gateway/provider HTTP400 policy rejection joined a
+// RequestResponse row with ResultSignature="200", no native error/status fields.
+// Treat ResultSignature as a native record value, NOT authoritative HTTP status.
+let gateway =
+    ContainerLogV2
+    | where TimeGenerated > ago(1h)
+    | extend audit = parse_json(tostring(LogMessage))
+    | where tostring(audit.schema) == "gateway.audit.v1"
+    | project gateway_time=TimeGenerated,
+              gateway_request_id=tostring(audit.gateway_request_id),
+              client_request_id=tostring(audit.client_request_id),
+              backend_request_id=tostring(audit.backend_request_id),
+              gateway_status=toint(audit.status_code),
+              outcome=tostring(audit.outcome), caller=audit.caller,
+              content_filter=audit.content_filter;
+AzureDiagnostics
+| where TimeGenerated > ago(1h)
+| where ResourceProvider == "MICROSOFT.COGNITIVESERVICES"
+| where Category in ("RequestResponse", "Audit", "AzureOpenAIRequestUsage")
+| join kind=inner gateway on $left.CorrelationId == $right.backend_request_id
+| project gateway_time, native_time=TimeGenerated, Category,
+          gateway_request_id, client_request_id, backend_request_id,
+          gateway_status, native_result_signature=ResultSignature, outcome, caller, content_filter
+| order by gateway_time desc
+
+// Collection health and ingestion delay; a successful pod alone is insufficient.
+ContainerLogV2
+| where TimeGenerated > ago(1h)
+| extend audit = parse_json(tostring(LogMessage))
+| where tostring(audit.schema) == "gateway.audit.v1"
+| summarize records=count(), latest=max(TimeGenerated),
+            max_ingestion_delay=max(ingestion_time() - TimeGenerated) by PodNamespace, ContainerName, LogSource
+
+// Costs: daily cap is best-effort, NOT a hard monetary ceiling.
+// Budget/ingestion alerts and Azure pricing still need customer-specific setup.
+Usage
+| where TimeGenerated > ago(30d) and IsBillable
+| summarize billable_gb=sum(Quantity) / 1000 by bin(TimeGenerated, 1d), DataType
+| order by TimeGenerated desc
+
+// Configure an alert on collection stops/quota events; a cap can lose records.
+// Empty results do not prove delivery: also alert on missing expected traffic.
+Operation
+| where TimeGenerated > ago(7d) and OperationCategory == "Data Collection Status"
+| project TimeGenerated, OperationStatus, Detail
+| order by TimeGenerated desc

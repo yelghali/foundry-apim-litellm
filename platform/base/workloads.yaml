@@ -59,7 +59,7 @@ spec:
             - secretRef: {name: litellm-auth}
           env:
             - name: LITELLM_WORKER_STARTUP_HOOKS
-              value: foundry_a2a:install,agent_responses:install,request_policy:install_mcp_env_resolution,mcp_workload:install
+              value: foundry_a2a:install,agent_responses:install,request_policy:install_mcp_env_resolution,mcp_workload:install,audit:install
             - name: KEEPALIVE_TIMEOUT
               value: "300"
           resources:

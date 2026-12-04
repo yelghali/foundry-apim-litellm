@@ -210,6 +210,20 @@ See [extensions](extensions) and the [platform guide](docs/platform.md) for
 where each function is loaded. Kubernetes YAML makes activation explicit;
 it does not make custom Python a native product feature.
 
+## Logging and customer request correlation
+
+The [logging guide](docs/logging.md) covers inference correlation between
+LiteLLM and Azure Foundry: authenticated consumer attribution, gateway and
+upstream request IDs, failures, prompt blocks, and filtered HTTP 200 responses.
+Normal events are metadata-only; prompt/response capture is an explicit,
+sensitive-data opt-in. The design does not require customer-owned APIM and
+does not pretend a shared Foundry credential identifies each developer.
+
+The [logging consumer](examples/inference_logging.py) produces credential-free request-ID
+receipts for real success/filter/stream tests. Isolated harmless Azure
+blocklist fixtures exercise filtering without altering the ordinary model
+deployment. See the guide for Azure collection, queries and validated limits.
+
 ## Safety and limitations
 
 This is a controlled demo, not production-ready software. GitHub reports open

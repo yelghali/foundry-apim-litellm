@@ -187,18 +187,21 @@ resource "azurerm_role_assignment" "aks_private_images" {
 }
 output "contract" {
   value = {
-    account_id            = module.foundry.account.id
-    account_name          = var.name
-    account_principal_id  = module.foundry.account.principal_id
-    project_id            = module.project.project.id
-    project_endpoint      = module.project.project.endpoint
-    project_principal_id  = module.project.project.principal_id
-    model_endpoint        = "https://${var.name}.openai.azure.com/"
-    model_deployment      = var.deploy_model ? "gpt-4o-mini" : null
-    model_deployment_id   = module.foundry.account.deployment_id
-    model_capacity        = var.deploy_model ? var.model_capacity : null
-    agent_subnet_id       = var.agent_subnet_id
-    registry_id           = azurerm_container_registry.private.id
-    registry_login_server = azurerm_container_registry.private.login_server
+    account_id                 = module.foundry.account.id
+    account_name               = var.name
+    account_principal_id       = module.foundry.account.principal_id
+    project_id                 = module.project.project.id
+    project_endpoint           = module.project.project.endpoint
+    project_principal_id       = module.project.project.principal_id
+    model_endpoint             = "https://${var.name}.openai.azure.com/"
+    model_deployment           = var.deploy_model ? "gpt-4o-mini" : null
+    model_deployment_id        = module.foundry.account.deployment_id
+    model_capacity             = var.deploy_model ? var.model_capacity : null
+    agent_subnet_id            = var.agent_subnet_id
+    registry_id                = azurerm_container_registry.private.id
+    registry_login_server      = azurerm_container_registry.private.login_server
+    log_analytics_workspace_id = var.log_analytics_workspace_id
+    diagnostic_log_categories  = local.foundry_log_categories
+    diagnostic_log_table       = "AzureDiagnostics"
   }
 }

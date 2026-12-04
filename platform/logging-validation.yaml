@@ -1,0 +1,68 @@
+# Isolated synthetic-content verification only; never use for customer traffic.
+# Replace the image with the same newly built audited gateway image as the demo.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-audit-validation
+  namespace: gateway-shared
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: litellm-audit-validation
+  template:
+    metadata:
+      labels:
+        app: litellm-audit-validation
+        azure.workload.identity/use: "true"
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: litellm
+      containers:
+        - name: litellm
+          image: REPLACE_ACR.azurecr.io/gateway:REPLACE_IMAGE_TAG
+          args:
+            - --config
+            - /app/config/config.yaml
+            - --host
+            - 0.0.0.0
+            - --port
+            - "4000"
+            - --ssl_keyfile_path
+            - /app/tls/tls.key
+            - --ssl_certfile_path
+            - /app/tls/tls.crt
+            - --keepalive_timeout
+            - "300"
+          envFrom:
+            - configMapRef: {name: gateway-settings}
+            - secretRef: {name: litellm-auth}
+          env:
+            - name: AZURE_MODEL
+              value: azure/audit-validation
+            - name: AUDIT_LOG_CONTENT
+              value: "true"
+            - name: LITELLM_WORKER_STARTUP_HOOKS
+              value: foundry_a2a:install,agent_responses:install,request_policy:install_mcp_env_resolution,mcp_workload:install,audit:install
+            - name: KEEPALIVE_TIMEOUT
+              value: "300"
+          ports:
+            - {name: https, containerPort: 4000}
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {cpu: "1", memory: 2Gi}
+          volumeMounts:
+            - {name: config, mountPath: /app/config, readOnly: true}
+            - {name: tls, mountPath: /app/tls, readOnly: true}
+          startupProbe:
+            httpGet: {path: /health/liveness, port: https, scheme: HTTPS}
+            failureThreshold: 60
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /health/readiness, port: https, scheme: HTTPS}
+            periodSeconds: 10
+      volumes:
+        - name: config
+          configMap: {name: litellm-config}
+        - name: tls
+          secret: {secretName: litellm-tls}

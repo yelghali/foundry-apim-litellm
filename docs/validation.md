@@ -1,5 +1,102 @@
 # Fresh-checkout Azure validation
 
+## 2026-12-04: customer inference logging and correlation
+
+Implemented/deployed audited gateway image `audit-20261204-r7` with normal
+profiles **metadata-only**. The validation workload alone enabled synthetic
+prompt/response capture; it and its separate Azure model/blocklist fixtures
+were removed after testing. No ordinary deployment's content-filter policy was
+changed. The customer's F5/on-premises environment was not accessed or certified.
+
+### Real end-to-end results
+
+| Test | Actual result |
+|---|---|
+| Public APIM Chat Completions | Nonstream and stream returned exact expected assistant text and unique gateway IDs |
+| Public APIM direct-model Responses | Nonstream and stream completed with exact text; not confused with hosted-agent Responses |
+| Direct private LiteLLM, no customer-owned APIM hop | Six real Chat/Responses success/stream/filter cases passed with restricted consumer keys and workload-identity model auth |
+| Harmless native prompt block | Client 400, audit `prompt_blocked`, native `content_filter` / `ResponsibleAIPolicyViolation`, actual prompt blocklist match |
+| Harmless native completion filter | Client 200 with `finish_reason=content_filter`, audit `completion_filtered`, actual completion blocklist match |
+| Per-request logs | One terminal audit event for every tested request, including filter/error cases |
+| Developer attribution | Two concurrent distinct valid keys retained their authenticated aliases; forged body `user`/key-alias metadata did not impersonate another developer |
+| Correlation uniqueness | Reusing a client UUID did not collapse independently generated gateway UUIDs |
+| Gateway rejections | Invalid key/backend override rejected; audit preserved actual 401 and did not invent an Azure backend ID |
+| Content privacy | Default events had no content; opt-in contained the synthetic text with no invented completion for a blocked prompt |
+| Credential protection | Actual keys/tokens absent from tested audit events; a synthetic credential embedded in opt-in prompt text was redacted |
+| Azure collection | All six final private test events collected in `ContainerLogV2`; managed-identity AMA, no ingestion key |
+| Native Azure join | All six join real `RequestResponse` and `AzureOpenAIRequestUsage` rows using the returned Azure `apim-request-id` |
+
+Real harmless custom blocklists exercised Azure's filtering; no harmful prompts,
+mocked provider outcomes or arbitrary-400-as-filter shortcuts were used.
+The LiteLLM client error body normalizes a blocked call's public code to `"400"`;
+the audit preserves the upstream `content_filter` and policy code rather than
+losing the reason during SDK normalization.
+
+Example measured joins from the final deployed code:
+
+| Client outcome | Gateway request ID | Azure `apim-request-id` / native `CorrelationId` |
+|---|---|---|
+| Success 200 | `08bf1613-2a65-4a6e-b1ac-d0d48ae1ab54` | `a9138947-d24d-47fc-9987-b1938d23e97c` |
+| Prompt block 400 | `142d9a40-95a2-46cc-8457-11cf98253754` | `78560dcb-26c7-4ebc-8652-3e87c63b3b6e` |
+| Filtered completion 200 | `6ba5b834-25c2-4ca9-9305-327d30e9df2d` | `aae8189c-a603-4a36-b339-c1479dfebeab` |
+
+Azure's `x-request-id` was separately retained and differed from
+`apim-request-id`; it was **not** the matched native correlation value.
+The actual injected client/gateway UUIDs and exact synthetic text were not
+observed in the tested native diagnostic rows. Native `RequestResponse`
+provided metadata, not a complete customer prompt/response/filter-detail audit.
+One actual client-400 prompt block had native `ResultSignature="200"`:
+that native result field is not mislabeled as the client HTTP status.
+
+### Collection and reproducibility
+
+The AKS root owns the Log Analytics workspace, managed-identity AMA/DCR/DCRA
+path, 30-day retention and explicit daily cap (default 1 GB/day, not a monetary
+ceiling). Workspace local authentication is disabled. A single verified DCRA
+and permanent DCR filter admit only stdout `gateway.audit.v1` events from
+`litellm` containers in the three gateway namespaces; no inventory/environment
+streams or duplicate unfiltered association was present. The `kube-system`
+collector ConfigMap is an explicit post-AKS/pre-overlay step.
+
+The Foundry root enables only the actual supported Audit/RequestResponse/usage
+categories into that workspace. Trace and Event Hub were not enabled as
+speculative content-capture paths. All seven supplied
+[KQL blocks](logging-queries.kql) executed against the real workspace.
+Collected records from replaced/deleted rollout pods remained queryable.
+
+The isolated validation Terraform configuration validates, but its AzAPI apply
+hit the existing cached-operator/tenant authentication mismatch. Real fixtures
+were instead created from the reviewed native ARM payloads with the correctly
+subscription-scoped authorized operator credential, then removed by exact
+owned IDs. This is not represented as a successful fixture Terraform apply.
+AKS monitoring applied/converged; Foundry diagnostic configuration was verified
+live, but a full refresh of existing AzAPI-backed Foundry resources remains
+subject to the previously documented operator authentication issue.
+
+### Regression and verification environment
+
+- **187 passed, 4 skipped, 75 subtests passed** in the canonical operator
+  environment; dependency integrity passed.
+- **14 native audit/schema tests passed** in an ephemeral copy of the exact
+  deployed gateway image, using its actual LiteLLM 1.110.2 / MCP 2.3.0
+  dependencies. No production container packages were modified.
+- A temporary undeclared host LiteLLM probe install exposed an incompatible
+  MCP 1.x/2.x combination with operator FastMCP. It was removed, not hidden by
+  weakening tests. Operator manifests are restored; native checks belong in
+  the gateway image and account for the local skips.
+- Both complete service profiles passed existing model, Blob identity,
+  hosted/prompt Responses, blocking/background A2A, IQ and native document-ACL
+  consumers after the logging rollout.
+
+Limits: this is scoped inference auditing, not complete MCP/A2A body auditing
+or a full Codex tool/file archive. Content text is bounded/redacted, not a
+generic PII/DLP guarantee. Responses filter parity, every retry/fallback,
+network-disconnect/crash losslessness, customer F5 behavior, Event Hub export,
+immutable compliance retention and fully private Azure Monitor ingestion are
+not certified. Existing dependency alerts still apply.
+
+See [deployment, customer feedback and exact logging commands](logging.md).
+
 ## 2026-12-01: separate native document-ACL scenario
 
 The existing service-only IQ flow was retested successfully through both public

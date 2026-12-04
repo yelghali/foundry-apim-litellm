@@ -63,6 +63,10 @@ resource "azurerm_kubernetes_cluster" "aks" {
     identity_ids = [azurerm_user_assigned_identity.cluster.id]
   }
   key_vault_secrets_provider { secret_rotation_enabled = true }
+  oms_agent {
+    log_analytics_workspace_id      = azurerm_log_analytics_workspace.gateway.id
+    msi_auth_for_monitoring_enabled = true
+  }
   default_node_pool {
     name           = "system"
     node_count     = 1
@@ -80,7 +84,7 @@ resource "azurerm_kubernetes_cluster" "aks" {
     outbound_type       = "loadBalancer"
     load_balancer_sku   = "standard"
   }
-  depends_on = [azurerm_role_assignment.network]
+  depends_on = [azurerm_role_assignment.network, azurerm_monitor_data_collection_rule.gateway]
   lifecycle { ignore_changes = [microsoft_defender] }
 }
 resource "azurerm_role_assignment" "operator" {
@@ -110,14 +114,17 @@ resource "azurerm_federated_identity_credential" "runtime" {
 }
 output "contract" {
   value = {
-    id                            = azurerm_kubernetes_cluster.aks.id
-    name                          = azurerm_kubernetes_cluster.aks.name
-    resource_group_name           = azurerm_resource_group.aks.name
-    oidc_issuer                   = azurerm_kubernetes_cluster.aks.oidc_issuer_url
-    kubelet_principal_id          = azurerm_kubernetes_cluster.aks.kubelet_identity[0].object_id
-    secrets_provider_principal_id = azurerm_kubernetes_cluster.aks.key_vault_secrets_provider[0].secret_identity[0].object_id
-    identities                    = { for k, v in azurerm_user_assigned_identity.runtime : k => { id = v.id, client_id = v.client_id, principal_id = v.principal_id } }
-    bootstrap_acr_id              = var.bootstrap_acr_id
-    namespaces                    = ["gateway-shared", "gateway-dedicated", "gateway-user"]
+    id                                  = azurerm_kubernetes_cluster.aks.id
+    name                                = azurerm_kubernetes_cluster.aks.name
+    resource_group_name                 = azurerm_resource_group.aks.name
+    oidc_issuer                         = azurerm_kubernetes_cluster.aks.oidc_issuer_url
+    kubelet_principal_id                = azurerm_kubernetes_cluster.aks.kubelet_identity[0].object_id
+    secrets_provider_principal_id       = azurerm_kubernetes_cluster.aks.key_vault_secrets_provider[0].secret_identity[0].object_id
+    identities                          = { for k, v in azurerm_user_assigned_identity.runtime : k => { id = v.id, client_id = v.client_id, principal_id = v.principal_id } }
+    bootstrap_acr_id                    = var.bootstrap_acr_id
+    namespaces                          = ["gateway-shared", "gateway-dedicated", "gateway-user"]
+    log_analytics_workspace_id          = azurerm_log_analytics_workspace.gateway.id
+    log_analytics_workspace_customer_id = azurerm_log_analytics_workspace.gateway.workspace_id
+    log_analytics_table                 = "ContainerLogV2"
   }
 }
