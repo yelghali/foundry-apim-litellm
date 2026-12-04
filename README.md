@@ -212,6 +212,10 @@ it does not make custom Python a native product feature.
 
 ## Logging and customer request correlation
 
+Start with the [customer article: LiteLLM to Foundry correlation](docs/litellm-foundry-correlation.md)
+for the flow diagram, header roles, API key versus identity explanation and
+copyable KQL.
+
 The [logging guide](docs/logging.md) covers inference correlation between
 LiteLLM and Azure Foundry: authenticated consumer attribution, gateway and
 upstream request IDs, failures, prompt blocks, and filtered HTTP 200 responses.

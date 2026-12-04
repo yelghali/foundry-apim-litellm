@@ -1,9 +1,13 @@
 # Correlated inference logs: LiteLLM and Foundry
 
+For the concise customer explanation, diagrams, headers and KQL, start with
+[Correlating LiteLLM requests with Azure Foundry logs](litellm-foundry-correlation.md).
+This page contains the detailed demo deployment and verification procedure.
+
 ## Customer requirement
 
-The target pattern is a developer client -> on-premises LiteLLM (one virtual
-key per developer, guardrails) -> F5/DLP -> private Azure Foundry model endpoint.
+The target pattern is a developer client -> LiteLLM (one virtual
+key per developer, guardrails) -> Azure Foundry model endpoint.
 The requirement is to relate **every model call**, including success, prompt
 blocks and filtered completions, across gateway and Azure telemetry. The
 customer also wants authorized prompt/response inspection and the filter
@@ -22,8 +26,8 @@ request's `user` field and treat it as authenticated attribution.
 
 APIM is **not required** for this design. This demo retains its existing public
 APIM route, but the logging path also works when calling LiteLLM directly
-through its private TLS endpoint. The customer's F5 hop is not present in the
-demo and is not certified by these tests.
+through its private TLS endpoint. Customer-specific network intermediaries are
+not required for the design and were not certified by these tests.
 
 ## Two log sources, different responsibilities
 
@@ -115,7 +119,7 @@ its identity, network, retention and access controls.
    Return it as `x-gateway-request-id`; do not adopt an untrusted client ID as
    the gateway's unique identity.
 2. Record a valid client-provided `x-ms-client-request-id` separately for the
-   client/F5 trace chain. Do not let it forge authenticated user attribution.
+   client trace chain. Do not let it forge authenticated user attribution.
 3. Retain the native LiteLLM call ID.
 4. Record the **named upstream response IDs on success and failure**:
    `apim-request-id`, `x-request-id`, `x-ms-request-id`, and `request-id`
@@ -222,10 +226,10 @@ Even when content capture is enabled:
   Prompts can contain personal/customer data that a generic redactor cannot
   recognize. Restrict access and assess legal/retention obligations.
 
-For the customer's F5/DLP path, decide whether the audited prompt is the
-pre-DLP request, the actual post-DLP upstream request, or both. This gateway
-can observe only what passes through its own process. F5 needs its own trusted
-event/correlation feed to report a block that prevents any Foundry call.
+The gateway can observe only what passes through its own process. If another
+system changes or blocks a request outside LiteLLM, its own trusted telemetry
+is needed to describe that event. A gateway log is not proof of unobserved
+changes elsewhere in the network.
 A missing Azure backend ID in a gateway-side rejection is expected—not a
 reason to fabricate an Azure request.
 
@@ -368,10 +372,10 @@ native callback/transport and live provider tests before upgrading LiteLLM.
 For an on-premises proof of concept, place `extensions/audit.py` on that
 LiteLLM process's `PYTHONPATH`, append `audit:install` to its existing worker
 startup hooks, and append `audit.logger` to its existing callbacks. Preserve
-the customer's guardrails, key-auth header, database and Azure/F5 backend
+the customer's guardrails, key-auth header, database and Azure backend
 configuration; do not copy this demo's unrelated AKS/MCP identity hooks.
 Keep content capture off until approved. Validate the same success/error/
-stream cases through the real F5 path and confirm it preserves the correlation
+stream cases through the actual deployment and confirm it preserves the correlation
 and Azure response headers. That port is a recommended next test, not a claim
 that this demo deployed into the customer's network.
 
