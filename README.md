@@ -215,6 +215,8 @@ it does not make custom Python a native product feature.
 Start with the [customer article: LiteLLM to Foundry correlation](docs/litellm-foundry-correlation.md)
 for the flow diagram, header roles, API key versus identity explanation and
 copyable KQL.
+See [how to enable it on AKS or on-premises](docs/enable-litellm-correlation.md)
+for the two exact integration settings already enabled in this demo.
 
 The [logging guide](docs/logging.md) covers inference correlation between
 LiteLLM and Azure Foundry: authenticated consumer attribution, gateway and

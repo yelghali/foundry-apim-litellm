@@ -315,6 +315,8 @@ source of content, user identity or filter outcomes.
 
 ## Further reading
 
+- [Enable the extension on AKS or on-premises](enable-litellm-correlation.md)
+
 - [Demo deployment, logging settings and safe test commands](logging.md)
 - [Reusable KQL and collection-health queries](logging-queries.kql)
 - [Measured live results and limitations](validation.md)
