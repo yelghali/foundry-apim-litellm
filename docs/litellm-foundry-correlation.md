@@ -118,7 +118,11 @@ certificate using `GATEWAY_CA_CERTIFICATE`; no APIM token is needed on loopback.
 Open **Log Analytics workspace -> Logs -> KQL mode**. Both queries assume our
 `gateway.audit.v1` extension and the two log sources are collected there.
 
-### Gateway records
+### LiteLLM-side query (no Foundry join)
+
+These are **LiteLLM's JSON stdout audit events**, collected into
+`ContainerLogV2`; this query does not read `AzureDiagnostics`. It is not a
+PostgreSQL/spend-log query: this demo disables native spend logs separately.
 
 ```kusto
 ContainerLogV2
@@ -127,15 +131,39 @@ ContainerLogV2
 | where tostring(a.schema) == "gateway.audit.v1"
 | project TimeGenerated,
     gateway_id=tostring(a.gateway_request_id),
+    client_id=tostring(a.client_request_id),
+    litellm_call_id=tostring(a.litellm_call_id),
     azure_id=tostring(a.backend_request_id),
     key_alias=tostring(a.caller.key_alias),
     http_status=toint(a.status_code),
-    outcome=tostring(a.outcome), filters=a.content_filter
+    outcome=tostring(a.outcome),
+    capture_content=tobool(a.capture_content), filters=a.content_filter
 | order by TimeGenerated desc
 ```
 
 To find policy outcomes, insert before `project`:
 `| where tostring(a.outcome) in ("prompt_blocked", "completion_filtered")`.
+
+**Actual LiteLLM-side result**, queried independently on 2026-12-07:
+
+```json
+{
+  "TimeGenerated": "2026-12-07T11:32:52.7808922Z",
+  "gateway_id": "e38c9280-808f-4ae5-ba7e-3ce8e877105b",
+  "client_id": "1be1b361-8e78-4ec2-b5c6-401b69f08bfe",
+  "litellm_call_id": "5e222bd3-4095-4f8c-9a1c-adc905ae7698",
+  "azure_id": "130e315e-2d01-4a58-b628-462a090e4315",
+  "key_alias": "consumer-shared-iq",
+  "http_status": 200,
+  "outcome": "success",
+  "capture_content": false
+}
+```
+
+The query also returned API filter annotations for this Chat call; `filters`
+is omitted from the sample for brevity. The tested Responses record had empty
+filter metadata: do not infer "passed every filter" from an empty object.
+The next query independently finds the Azure record using this `azure_id`.
 
 ### Join to Foundry
 
