@@ -25,7 +25,7 @@ sequenceDiagram
     participant L as LiteLLM
     participant F as Foundry model endpoint
     C->>L: Virtual key + optional x-ms-client-request-id
-    Note over L: Authenticate key alias; generate gateway UUID
+    Note over L: Authenticate key alias and generate gateway UUID
     L->>F: Azure credential + x-ms-client-request-id = gateway UUID
     F-->>L: Status/body + apim-request-id = Azure ID
     Note over L: Log key alias + client/gateway IDs + Azure ID + outcome
