@@ -140,7 +140,7 @@ Check:
 5. The Azure log join succeeds after diagnostic ingestion.
 
 A 200 response alone is not proof of logging. Query the records using the
-[customer article](litellm-foundry-correlation.md#4-where-the-logs-are).
+[customer article](litellm-foundry-correlation.md#4-reproduce-and-inspect-the-logs).
 Use the [isolated harmless filter tests](logging.md#harmless-real-provider-validation)
 to verify prompt blocks and filtered completions; do not alter production
 filters or generate harmful prompts for a logging demonstration.
