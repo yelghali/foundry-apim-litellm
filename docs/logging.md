@@ -3,6 +3,8 @@
 For the concise customer explanation, diagrams, headers and KQL, start with
 [Correlating LiteLLM requests with Azure Foundry logs](litellm-foundry-correlation.md).
 This page contains the detailed demo deployment and verification procedure.
+See [what Foundry and LiteLLM each capture](litellm-foundry-correlation.md#what-each-side-captures)
+for the concise comparison.
 
 ## Customer requirement
 

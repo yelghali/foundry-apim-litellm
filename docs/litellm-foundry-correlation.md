@@ -21,6 +21,36 @@ It adds success/error/stream correlation and filter-aware records while native
 LiteLLM continues to authenticate the virtual keys. Use the linked
 [deployment guide](logging.md) to enable it before running these queries.
 
+## What each side captures
+
+Observed in this demo's native diagnostics and custom gateway audit:
+
+| Information | Foundry native diagnostics | LiteLLM with our extension |
+|---|---|---|
+| Azure request ID | `CorrelationId` | `apim-request-id` and other named backend IDs |
+| Gateway/client IDs | Not observed in diagnostic records | Both retained |
+| Developer identity | Shared Azure caller, not the developer's virtual key | Authenticated key alias; user/team IDs when configured |
+| Model, deployment, time, usage | Native metadata | Alias, deployment, timestamp, duration and API-returned usage |
+| Client HTTP status | Native result fields can differ | Actual status |
+| Filter outcome/details | Insufficient detail in tested records | `prompt_blocked` / `completion_filtered` and API-returned annotations |
+| Prompt/response text | Not observed in tested records | Off by default; explicit bounded, redacted capture |
+| Rejection before calling Azure | No Azure request | Gateway event with no fabricated backend ID |
+
+For a filtered completion, Azure can return **200** with
+`finish_reason=content_filter`. LiteLLM records that as `completion_filtered`,
+not ordinary success, together with the key alias, gateway ID and Azure ID.
+Foundry records its own correlation and request/usage metadata.
+
+**Foundry confirms the Azure call; LiteLLM retains consumer attribution and the
+mapping.** Join `LiteLLM.backend_request_id` to `Foundry.CorrelationId`.
+Echoing `x-ms-client-request-id` in a response does not mean Azure stores it in
+diagnostic logs.
+
+Content capture sees the prompt and API-visible response, not output Azure
+removed. Each text value is capped at **2,048 characters**; this is not a full
+conversation archive. These observations do not generalize to every Azure API
+or logging feature.
+
 ## 1. The flow
 
 ```mermaid
