@@ -120,6 +120,10 @@ Open **Log Analytics workspace -> Logs -> KQL mode**. Both queries assume our
 
 ### LiteLLM-side query (no Foundry join)
 
+**Want to query LiteLLM's own UI/API without Azure?** See the
+[live-tested native log queries](native-litellm-log-queries.md): PostgreSQL
+records via `/spend/logs/v2`. They are separate from the custom audit below.
+
 These are **LiteLLM's JSON stdout audit events**, collected into
 `ContainerLogV2`; this query does not read `AzureDiagnostics`. It is not a
 PostgreSQL/spend-log query: this demo disables native spend logs separately.

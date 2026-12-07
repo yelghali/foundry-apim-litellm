@@ -95,6 +95,10 @@ In this demo those changes are **already implemented**:
 
 ### On-premises
 
+For native request/usage queries through LiteLLM's own API/UI, see the
+[tested native log guide](native-litellm-log-queries.md). It requires native
+database persistence and does not expose our custom audit fields automatically.
+
 The same Python extension emits the same stdout schema. AKS/AMA is not required
 for generating records. Supply an approved local/container collector and log
 destination. To run the article's KQL unchanged, ingest/map the gateway events
