@@ -1,5 +1,25 @@
 # Fresh-checkout Azure validation
 
+## 2026-12-09: same request across all three log stores
+
+A new real request returned `LOG_WALKTHROUGH_20261209_OK`. Its native LiteLLM
+call ID `33572e01-4681-471c-b810-843c3ca43c0e` retrieved the PostgreSQL record
+through `/spend/logs/v2` and `/spend/logs/ui` (200). Invalid and ordinary
+consumer log queries returned 401.
+
+The matching custom audit event had gateway ID
+`c07bf6b3-4a7c-42da-a422-ea00cac504f7` and backend ID
+`5f21d4f4-8676-4c94-a31b-3c8237d51e0d`. Real KQL then returned native
+RequestResponse and usage rows with that exact Foundry `CorrelationId`.
+The native database row lacked the custom gateway/backend fields; the audit
+record supplied the bridge, with no prompt/response content.
+
+Only the isolated `logging-walkthrough` Deployment enabled native metadata
+persistence. The normal profiles were unchanged; content stayed disabled.
+The test workload/ConfigMap and tunnel were removed afterward, while the
+database/collected evidence remain subject to retention.
+See [instance names, exact queries and actual responses](logging-walkthrough.md).
+
 ## 2026-12-04: customer inference logging and correlation
 
 Implemented/deployed audited gateway image `audit-20261204-r7` with normal

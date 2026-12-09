@@ -212,6 +212,10 @@ it does not make custom Python a native product feature.
 
 ## Logging and customer request correlation
 
+New to logging? Start with [one request, three log records](docs/logging-walkthrough.md):
+instance names, the difference between native and custom logs, and tested
+queries with actual responses.
+
 Start with the [customer article: LiteLLM to Foundry correlation](docs/litellm-foundry-correlation.md)
 for the flow diagram, header roles, API key versus identity explanation and
 copyable KQL.

@@ -1,5 +1,8 @@
 # Query logs directly in LiteLLM
 
+For a beginner-friendly example following the **same request** from this API
+to the custom audit and Foundry, see [the end-to-end walkthrough](logging-walkthrough.md).
+
 **Yes: on-premises or on AKS, LiteLLM can query its own PostgreSQL request
 records through its API/UI. Azure Monitor and KQL are not required.**
 
@@ -115,6 +118,11 @@ configured storage/logging; the metadata record alone is not a full transcript.
 **No.** In this test, native API records did **not** contain our
 `gateway_request_id`, `backend_request_id` or `apim-request-id` fields.
 Our extension writes those to its separate JSON stdout audit stream.
+
+Think of this as two notebooks: LiteLLM writes usage records in its database;
+our extension writes correlation records to stdout. Querying the first notebook
+does not search the second. `litellm_call_id` is the shared reference that lets
+you find the matching audit record; that record then supplies the Azure ID.
 
 | Need | Query |
 |---|---|

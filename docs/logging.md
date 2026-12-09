@@ -1,5 +1,8 @@
 # Correlated inference logs: LiteLLM and Foundry
 
+For a first read, use the [end-to-end logging walkthrough](logging-walkthrough.md).
+It explains where the three records live and queries the same actual request.
+
 For the concise customer explanation, diagrams, headers and KQL, start with
 [Correlating LiteLLM requests with Azure Foundry logs](litellm-foundry-correlation.md).
 This page contains the detailed demo deployment and verification procedure.

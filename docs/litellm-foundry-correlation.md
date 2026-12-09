@@ -1,5 +1,8 @@
 # LiteLLM to Foundry: logs and correlation
 
+Start here for a concrete example: [one request, native LiteLLM log, custom audit
+and Foundry log](logging-walkthrough.md), with instance names and real query responses.
+
 Scope: Azure OpenAI model APIs through LiteLLM. No customer-owned APIM is
 required. Azure API keys and managed identity change **authentication**, not
 the correlation design; our live tests used managed identity.
