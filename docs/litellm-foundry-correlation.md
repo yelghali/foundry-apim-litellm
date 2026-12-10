@@ -1,245 +1,198 @@
-# LiteLLM to Foundry: logs and correlation
+# LiteLLM to Foundry: logging and correlation
 
-Start here for a concrete example: [one request, native LiteLLM log, custom audit
-and Foundry log](logging-walkthrough.md), with instance names and real query responses.
+This is the main article. Use the [AKS/on-premises walkthrough](logging-walkthrough.md)
+to configure access and send a request. Scope: Azure OpenAI model APIs through
+LiteLLM; no customer-owned APIM is required.
 
-Scope: Azure OpenAI model APIs through LiteLLM. No customer-owned APIM is
-required. Azure API keys and managed identity change **authentication**, not
-the correlation design; our live tests used managed identity.
+## 1. What the three logs contain
 
-## 1. Native versus custom
+| Log | What it tells you | Where to query |
+|---|---|---|
+| **Foundry native** | Azure request ID, deployment and request/usage metadata | `AzureDiagnostics` in the configured workspace |
+| **LiteLLM native** | LiteLLM call ID, model, tokens, cost and status, when database persistence is enabled | Native `/spend/logs/v2` API or its UI backing API |
+| **Our custom audit** | Authenticated key alias, LiteLLM/gateway/Azure ID mapping and API-returned filter outcomes | Gateway stdout; AKS collects it into `ContainerLogV2` |
 
-| Layer | What it provides |
-|---|---|
-| **Foundry native** | Azure response request IDs; with diagnostic settings enabled, request/deployment/timing/usage metadata in Azure Monitor. In our tested records, no full prompt/response, developer virtual-key identity or detailed filter annotations. |
-| **LiteLLM native** | Virtual-key authentication and key/user/team associations, its own call ID (`x-litellm-call-id`), usage/spend tracking and configurable logging integrations/callbacks for input, output and exceptions. What is persisted depends on configuration/version. |
-| **Our custom extension** | A consistent audit record linking authenticated key alias, client/gateway/LiteLLM IDs and named Azure response IDs on success/error/stream calls; explicit filter outcomes; bounded opt-in content capture. |
+These are separate records. The native LiteLLM database API does **not**
+automatically read our custom stdout records. In our tests its row lacked the
+Azure ID; the custom audit supplied the bridge.
 
-Stock LiteLLM is **not devoid of logging**. The addition here is the tested
-Azure correlation mapping and audit schema, not a claim that every native
-logging integration needs replacing. Demo spend logs are disabled separately.
-See [native LiteLLM logging](https://docs.litellm.ai/docs/proxy/logging).
+Foundry's tested native logs lacked full prompts/responses, the developer's
+LiteLLM identity and detailed filter outcomes. Native LiteLLM has configurable
+logging integrations; we add a tested audit schema, not a replacement for every
+native feature. See [native LiteLLM logging](https://docs.litellm.ai/docs/proxy/logging).
 
-## 2. Communication and headers
+## 2. The correlation flow
 
 ```mermaid
 sequenceDiagram
     participant C as Client
     participant L as LiteLLM
     participant F as Foundry model endpoint
-    C->>L: Virtual key + optional x-ms-client-request-id
+    C->>L: Request and restricted virtual key
     Note over L: Authenticate key alias and generate gateway UUID
-    L->>F: Azure credential + x-ms-client-request-id = gateway UUID
-    F-->>L: Status/body + apim-request-id = Azure ID
-    Note over L: Log key alias + client/gateway IDs + Azure ID + outcome
-    L-->>C: Response + x-gateway-request-id = gateway UUID
+    L->>F: Model request with Azure credential
+    F-->>L: Response and apim-request-id
+    Note over L: Audit maps LiteLLM and gateway IDs to Azure ID
+    L-->>C: Response and x-gateway-request-id
 ```
 
-| Header | Meaning |
+**Investigation:** client gateway ID -> custom audit -> Azure ID -> Foundry
+`CorrelationId`. If starting in LiteLLM's native API, use its `litellm_call_id`
+to find that same audit record.
+
+| Field/header | Meaning |
 |---|---|
-| Client `Authorization: Bearer <LiteLLM key>` | Standard direct-gateway authentication. This demo instead configures `x-litellm-api-key: Bearer <key>`. |
-| Outgoing `api-key: <Azure key>` **or** `Authorization: Bearer <Entra token>` | LiteLLM authenticates to Azure; never log this credential. |
-| `x-ms-client-request-id` | Incoming client ID is recorded separately; our extension sends its new gateway UUID upstream. Azure echoed it, but we did **not** observe it stored in native diagnostics. |
-| `apim-request-id` | Azure-generated response ID. Despite its name, no customer-owned APIM is needed. It matched native `AzureDiagnostics.CorrelationId` in our tests. |
-| `x-request-id` and other backend IDs | Retained separately; can differ from `apim-request-id`. |
-| `x-gateway-request-id` | Custom extension response header, not a stock LiteLLM guarantee. |
+| `caller.key_alias` | Who called: authenticated LiteLLM key alias, not a caller-supplied body `user` |
+| `litellm_call_id` / `x-litellm-call-id` | LiteLLM's native call ID; use it for its log API |
+| `gateway_request_id` / `x-gateway-request-id` | Our extension's unique incoming-request ID returned to the client |
+| `apim-request-id` | Azure-generated response ID; captured as `backend_request_id` and matched to native Foundry `CorrelationId` |
+| `azure_id`, `foundry_id` in KQL | Column aliases we choose for the captured Azure ID and native `CorrelationId`; not additional generated IDs |
 
-The mapping lives in LiteLLM:
-**key alias -> gateway request ID -> Azure `apim-request-id` -> Foundry `CorrelationId`.**
-A shared Azure credential does not identify individual developers to Foundry.
-Do not treat the request body's `user` field as authenticated identity.
+Azure can also return a different `x-request-id`; retain named IDs separately.
+`apim-request-id` does not require your own APIM.
 
-## 3. Required setup
+`x-ms-client-request-id` is **optional trace propagation, not needed for this
+join**. Our extension records a valid incoming client ID separately and sends
+its gateway UUID upstream. Azure echoed it, but we did not observe it stored in
+native diagnostics. Do not use a fixed user/app ID as a unique request ID.
 
-Tested against **LiteLLM 1.110.2**. Keep the existing backend authentication,
-virtual keys, database and guardrails. Add only:
+Client -> LiteLLM uses a virtual key (normally `Authorization`; this demo
+configures `x-litellm-api-key`). LiteLLM -> Azure uses an **Azure API key or
+managed-identity token**. Authentication changes; the mapping does not.
+A shared Azure credential identifies the gateway, not each developer.
 
-1. Put [audit.py](../extensions/audit.py) on the runtime's `PYTHONPATH`.
+## 3. Required custom setup
+
+Our integration is tested against **LiteLLM 1.110.2**:
+
+1. Package [audit.py](../extensions/audit.py) on the gateway's `PYTHONPATH`.
 2. Append `audit:install` to `LITELLM_WORKER_STARTUP_HOOKS`.
 3. Append `audit.logger` to `litellm_settings.callbacks`.
-4. Restart workers and collect their JSON stdout.
-5. Enable supported Foundry diagnostic categories into a queryable workspace.
+4. Restart workers and collect JSON stdout.
+5. Enable supported Foundry diagnostics into a workspace.
 
-On the tested account: `Audit`, `RequestResponse`, `AzureOpenAIRequestUsage`
--> Log Analytics / `AzureDiagnostics`. Query access requires workspace-reader
-permissions. Neither diagnostic settings nor installing on AKS enables the
-custom LiteLLM mapping by itself.
+Keep existing callbacks, guardrails and authentication. Both activation points
+are required; neither AKS hosting nor Azure diagnostics installs this mapping.
 
-Both hook and callback are required: the hook observes HTTP correlation and
-terminal outcomes; the callback adds authenticated consumer/result metadata.
-
-```yaml
-# Merge into the existing config; preserve existing callbacks.
-litellm_settings:
-  callbacks: [audit.logger]
-```
-
-```bash
-# Example when there are no existing worker hooks; otherwise append to them.
-export PYTHONPATH="/opt/litellm/extensions${PYTHONPATH:+:$PYTHONPATH}"
-export LITELLM_WORKER_STARTUP_HOOKS="audit:install"
-export AUDIT_LOG_CONTENT="false"
-litellm --config /etc/litellm/config.yaml
-```
-
-Already enabled in this demo:
-[image](../images/Dockerfile.litellm),
-[Deployment/startup hook](../platform/base/workloads.yaml),
-[callback config](../platform/base/litellm-config.yaml),
-[full registration configs](../lifecycle/registration/README.md),
-[AKS log collection](../infra/aks/observability.tf), and
+Already configured: [image](../images/Dockerfile.litellm),
+[Deployment hook](../platform/base/workloads.yaml),
+[callback](../platform/base/litellm-config.yaml),
+[full registry configs](../lifecycle/registration/README.md),
+[AKS collection](../infra/aks/observability.tf) and
 [Foundry diagnostics](../infra/foundry/observability.tf).
 
-### AKS versus on-premises
+Normal audit is **metadata-only**. Approved `AUDIT_LOG_CONTENT=true` captures
+bounded, redacted API-visible text (2,048 characters per value), not Azure's
+removed output or a complete conversation archive. It is not a PII guarantee.
 
-| | AKS demo | On-premises |
-|---|---|---|
-| Correlation code/settings | Same extension and two activation settings | Same; no AKS dependency in the extension |
-| Gateway collection | Managed-identity Azure Monitor Agent -> `ContainerLogV2` | Supply an approved collector/sink; stdout does not automatically enter Azure Monitor |
-| Foundry diagnostics | `AzureDiagnostics` | Unchanged; enabled on the Azure resource |
-| KQL change | Use `ContainerLogV2` below | Replace gateway table/JSON-column extraction with your ingestion schema; keep the Azure-ID join |
+## 4. Queries: Foundry, LiteLLM, then their match
 
-If on-premises logs stay outside Azure Monitor, join/export them in that log
-system instead. We did not deploy an on-premises collector. Exact API-key
-authentication and the customer's network path require their own acceptance
-test; they were not separately exercised here.
+Run each separately in **Log Analytics `fagr1130-gateway-logs` -> Logs**.
+Foundry resource: **`fagr1130`**, resource group **`fagr1130-foundry`**.
+AKS: **`fagr1130-aks`**, namespace **`gateway-shared`**.
+Set the portal time range to include December 4-9, 2026; replace filters for
+your own deployment. Historical rows remain only within retention.
 
-## 4. Reproduce and inspect the logs
-
-Set the normal consumer `GATEWAY_ENDPOINT`, `GATEWAY_ACCESS_TOKEN` (for this
-demo's APIM route) and restricted `LITELLM_VIRTUAL_KEY`, then:
-
-```powershell
-python .\examples\inference_logging.py --case success --output .local\new-chat.json
-python .\examples\inference_logging.py --protocol responses --case success --output .local\new-responses.json
-```
-
-The [consumer](../examples/inference_logging.py) checks actual output and prints
-the gateway ID, not credentials. For direct private LiteLLM, trust its TLS
-certificate using `GATEWAY_CA_CERTIFICATE`; no APIM token is needed on loopback.
-
-Open **Log Analytics workspace -> Logs -> KQL mode**. Both queries assume our
-`gateway.audit.v1` extension and the two log sources are collected there.
-
-### LiteLLM-side query (no Foundry join)
-
-**Want to query LiteLLM's own UI/API without Azure?** See the
-[live-tested native log queries](native-litellm-log-queries.md): PostgreSQL
-records via `/spend/logs/v2`. They are separate from the custom audit below.
-
-These are **LiteLLM's JSON stdout audit events**, collected into
-`ContainerLogV2`; this query does not read `AzureDiagnostics`. It is not a
-PostgreSQL/spend-log query: this demo disables native spend logs separately.
+### A. Foundry-side records
 
 ```kusto
-ContainerLogV2
-| where TimeGenerated > ago(24h)
-| extend a = parse_json(tostring(LogMessage))
-| where tostring(a.schema) == "gateway.audit.v1"
-| project TimeGenerated,
-    gateway_id=tostring(a.gateway_request_id),
-    client_id=tostring(a.client_request_id),
-    litellm_call_id=tostring(a.litellm_call_id),
-    azure_id=tostring(a.backend_request_id),
-    key_alias=tostring(a.caller.key_alias),
-    http_status=toint(a.status_code),
-    outcome=tostring(a.outcome),
-    capture_content=tobool(a.capture_content), filters=a.content_filter
+AzureDiagnostics
+| where TimeGenerated > ago(30d)
+| where ResourceProvider == "MICROSOFT.COGNITIVESERVICES"
+| where Resource =~ "fagr1130"
+| where Category == "RequestResponse"
+| project TimeGenerated, CorrelationId,
+    native_result_signature=ResultSignature, properties_s
 | order by TimeGenerated desc
 ```
 
-To find policy outcomes, insert before `project`:
+This shows Azure request metadata. **Do not identify blocks solely by native
+status:** a verified blocked400 had `ResultSignature="200"`. These records
+did not reliably expose guardrail reasons in our tests.
+
+### B. LiteLLM callers, statuses and filter outcomes
+
+```kusto
+ContainerLogV2
+| where TimeGenerated > ago(30d)
+| extend a=parse_json(tostring(LogMessage))
+| where tostring(a.schema) == "gateway.audit.v1"
+| project TimeGenerated, caller=tostring(a.caller.key_alias),
+    litellm_id=tostring(a.litellm_call_id),
+    gateway_id=tostring(a.gateway_request_id),
+    azure_id=tostring(a.backend_request_id),
+    http_status=toint(a.status_code), outcome=tostring(a.outcome),
+    filters=a.content_filter
+| order by TimeGenerated desc
+```
+
+To list captured blocks/filtered responses, insert before `project`:
 `| where tostring(a.outcome) in ("prompt_blocked", "completion_filtered")`.
+Expand `filters` for returned annotations. `completion_filtered` can be HTTP200.
+This is **custom stdout**, not the native database API.
 
-**Actual LiteLLM-side result**, queried independently on 2026-12-07:
-
-```json
-{
-  "TimeGenerated": "2026-12-07T11:32:52.7808922Z",
-  "gateway_id": "e38c9280-808f-4ae5-ba7e-3ce8e877105b",
-  "client_id": "1be1b361-8e78-4ec2-b5c6-401b69f08bfe",
-  "litellm_call_id": "5e222bd3-4095-4f8c-9a1c-adc905ae7698",
-  "azure_id": "130e315e-2d01-4a58-b628-462a090e4315",
-  "key_alias": "consumer-shared-iq",
-  "http_status": 200,
-  "outcome": "success",
-  "capture_content": false
-}
-```
-
-The query also returned API filter annotations for this Chat call; `filters`
-is omitted from the sample for brevity. The tested Responses record had empty
-filter metadata: do not infer "passed every filter" from an empty object.
-The next query independently finds the Azure record using this `azure_id`.
-
-### Join to Foundry
+### C. Match LiteLLM requests to Foundry
 
 ```kusto
-let gateway =
+let litellm =
     ContainerLogV2
-    | where TimeGenerated > ago(24h)
-    | extend a = parse_json(tostring(LogMessage))
+    | where TimeGenerated > ago(30d)
+    | extend a=parse_json(tostring(LogMessage))
     | where tostring(a.schema) == "gateway.audit.v1"
-    | project gateway_time=TimeGenerated,
-        gateway_id=tostring(a.gateway_request_id),
+    | where tostring(a.caller.key_alias) == "consumer-shared-iq"
+    | project litellm_time=TimeGenerated,
+        caller=tostring(a.caller.key_alias),
+        litellm_id=tostring(a.litellm_call_id),
         azure_id=tostring(a.backend_request_id),
-        key_alias=tostring(a.caller.key_alias),
-        http_status=toint(a.status_code), outcome=tostring(a.outcome)
+        http_status=toint(a.status_code), outcome=tostring(a.outcome),
+        filters=a.content_filter
     | where isnotempty(azure_id);
-AzureDiagnostics
-| where TimeGenerated > ago(24h)
-| where ResourceProvider == "MICROSOFT.COGNITIVESERVICES"
-| where Category == "RequestResponse"
-| join kind=inner gateway on $left.CorrelationId == $right.azure_id
-| project gateway_time, gateway_id, azure_id, CorrelationId,
-    key_alias, http_status, outcome,
-    native_result_signature=ResultSignature
-| order by gateway_time desc
+litellm
+| join kind=leftouter (
+    AzureDiagnostics
+    | where TimeGenerated > ago(30d)
+    | where ResourceProvider == "MICROSOFT.COGNITIVESERVICES"
+    | where Resource =~ "fagr1130"
+    | where Category == "RequestResponse"
+    | project foundry_time=TimeGenerated, CorrelationId, ResultSignature
+) on $left.azure_id == $right.CorrelationId
+| project litellm_time, foundry_time, caller, litellm_id,
+    azure_id, foundry_id=CorrelationId, http_status, outcome,
+    native_result_signature=ResultSignature,
+    filters, matched=isnotempty(CorrelationId)
+| order by litellm_time desc
 ```
 
-On-premises example **only if your collector creates** a custom table
-`GatewayAudit_CL` with JSON in `RawData`: replace the first three lines of the
-gateway source with the following, then retain the schema filter/projection:
+Read left to right: **caller -> LiteLLM call -> captured Azure ID -> native
+Foundry ID**. `azure_id == foundry_id` gives the match.
 
-```kusto
-GatewayAudit_CL
-| where TimeGenerated > ago(24h)
-| extend a = parse_json(RawData)
-```
+### Actual scenario results
 
-That table is not provisioned by this demo. Adapt names/types to your actual
-collector schema. More queries: [filter triage and collection health](logging-queries.kql).
+These IDs/results were verified from real calls and log queries:
 
-### Actual KQL result sample
-
-The following rows were read from the live workspace on **2026-12-07** using
-the join query above, not fabricated examples:
-
-| UTC time | Gateway ID | `azure_id` = native `CorrelationId` | HTTP / outcome |
+| Scenario | LiteLLM call ID | Captured Azure ID = native Foundry ID | Client result |
 |---|---|---|---|
-| 11:32:52 | `e38c9280-808f-4ae5-ba7e-3ce8e877105b` | `130e315e-2d01-4a58-b628-462a090e4315` | 200 / success |
-| 11:32:54 | `4ce837b3-1d7b-40dc-a5aa-06f98bbe9dae` | `3d4f891d-dd05-4caf-a0a4-41a77dfc9a19` | 200 / success |
+| Success, December 9 | `4f36a82f-7e58-402e-913e-b05d4bb88bfc` | `be7ff029-6670-4bd5-b17e-441cc76942c6` | 200 / `success` |
+| Prompt block, December 4 | `1d2112fb-a60f-4bcf-bc23-647047e44b5c` | `78560dcb-26c7-4ebc-8652-3e87c63b3b6e` | 400 / `prompt_blocked` |
+| Response filter, December 4 | `b910721a-ac84-4c14-be15-f7316e1f4a3a` | `aae8189c-a603-4a36-b339-c1479dfebeab` | 200 / `completion_filtered` |
 
-The sample's `azure_id` and native `CorrelationId` match. The key alias is
-`consumer-shared-iq`; the two calls used Chat Completions and Responses.
-Historical rows age out of retention; new calls generate new IDs.
+Filter either source by its corresponding ID to inspect one scenario.
+The blocked/filtered tests used harmless native custom blocklists; they are
+not verified Prompt Shields attack scenarios. Our extension retains `jailbreak`
+annotations but not `indirect_attack`; no returned annotation is not proof
+that no detection occurred.
 
-## 5. Interpret correctly
+## 5. Limits to keep in mind
 
-- **400 prompt block:** audit `prompt_blocked`, including returned policy details.
-- **200 filtered completion:** audit `completion_filtered`; do not classify by HTTP status alone.
-- Native `ResultSignature` is not always client HTTP status: one verified
-  blocked400 joined a native row with `"200"`.
-- Gateway-side rejections can have no Azure ID. Retries/fallbacks can have
-  multiple named backend IDs; expand `backend_request_ids` for those cases.
-- Wait for diagnostic ingestion before investigating missing joins. An inner
-  join omits unmatched calls; an empty result is not proof of success.
-- Content is **off by default**. Approved opt-in capture is redacted and bounded
-  to 2,048 characters per text value; it cannot recover Azure-filtered output
-  and is not a full conversation archive or PII guarantee.
+Native diagnostics can arrive minutes later. Missing matches can reflect
+ingestion/retention, or a request rejected before Azure. Never invent an Azure
+ID. Retries/fallbacks can have multiple IDs: inspect `backend_request_ids`.
 
-Live tests covered success, real harmless prompt/completion filtering,
-Chat/Responses streaming, key attribution and native joins. Hosted-agent/MCP/
-A2A body auditing, every retry and lossless crash recovery are not certified.
-See [safe filter tests and deployment details](logging.md) and
-[measured results](validation.md).
+Live tests covered native LiteLLM API records, success, real harmless filtering,
+Chat/Responses streaming and native Azure joins. API-key authentication,
+on-premises collectors, every retry, immutable/lossless audit and full
+prompt/response retrieval in LiteLLM's UI were not separately verified.
+
+Continue with the [two hosting walkthroughs](logging-walkthrough.md).
+[Detailed validation](validation.md) and [implementation/test procedures](logging.md)
+retain the supporting evidence.

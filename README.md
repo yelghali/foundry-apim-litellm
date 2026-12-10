@@ -232,15 +232,10 @@ it does not make custom Python a native product feature.
 
 ## Logging and customer request correlation
 
-New to logging? Start with [one request, three log records](docs/logging-walkthrough.md):
-instance names, the difference between native and custom logs, and tested
-queries with actual responses.
-
-Start with the [customer article: LiteLLM to Foundry correlation](docs/litellm-foundry-correlation.md)
-for the flow diagram, header roles, API key versus identity explanation and
-copyable KQL.
-See [how to enable it on AKS or on-premises](docs/enable-litellm-correlation.md)
-for the two exact integration settings already enabled in this demo.
+Start with the [main logging article](docs/litellm-foundry-correlation.md):
+native/custom logs, IDs, guardrail outcomes and Foundry/LiteLLM/match queries.
+Then follow the [two walkthroughs: AKS or on-premises](docs/logging-walkthrough.md)
+for setup, access and the native log API with actual test results.
 
 The [logging guide](docs/logging.md) covers inference correlation between
 LiteLLM and Azure Foundry: authenticated consumer attribution, gateway and

@@ -6,7 +6,7 @@ It explains where the three records live and queries the same actual request.
 For the concise customer explanation, diagrams, headers and KQL, start with
 [Correlating LiteLLM requests with Azure Foundry logs](litellm-foundry-correlation.md).
 This page contains the detailed demo deployment and verification procedure.
-See [native versus custom logging](litellm-foundry-correlation.md#1-native-versus-custom)
+See [what the three logs contain](litellm-foundry-correlation.md#1-what-the-three-logs-contain)
 for the concise comparison.
 
 ## Customer requirement
