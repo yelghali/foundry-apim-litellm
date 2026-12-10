@@ -1,0 +1,17 @@
+{
+  "native_request_id": "chatcmpl-EtbrS86rKgqgrQZBC78krBqj3p2ue",
+  "litellm_call_id": "96391b45-7193-4b51-964a-bca86d61a887",
+  "key_alias": "corr10827-dev-a-20261210170440",
+  "outcome": "completion_filtered",
+  "matched_blocklists": [
+    "corr10827-validation-completion"
+  ],
+  "configured_policy": "corr10827-validation",
+  "backend_request_id": "7b26c73a-d5c3-4b09-86e7-59e8c788cbfb",
+  "azure_request_ids": [
+    {
+      "apim-request-id": "7b26c73a-d5c3-4b09-86e7-59e8c788cbfb",
+      "x-request-id": "6b9b6254-8755-4f24-bd3a-8c6806409e75"
+    }
+  ]
+}

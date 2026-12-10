@@ -1,0 +1,16 @@
+{
+  "note": "Sanitized real-tested request shape",
+  "headers": {
+    "x-litellm-api-key": "Bearer <developer_virtual_key>"
+  },
+  "body": {
+    "model": "enterprise-chat",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Reply exactly CORRELATION_OK"
+      }
+    ],
+    "max_tokens": 32
+  }
+}

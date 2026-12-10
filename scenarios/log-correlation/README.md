@@ -27,14 +27,7 @@ correlation headers. APIM is optional for this scenario.
 
 ## 1. Design
 
-```text
-Developer/app + individual virtual key
-  -> LiteLLM authenticates the administrator-owned key alias
-  -> LiteLLM generates its native litellm_call_id
-  -> Foundry returns Azure request IDs and content-filter annotations
-  -> gateway attaches allowlisted audit metadata to native SpendLogs
-  -> operator queries LiteLLM /spend/logs/v2
-```
+![Correlation flow diagram](assets/correlation-flow.svg)
 
 | Question | Recorded evidence |
 |---|---|
@@ -51,6 +44,20 @@ key identifies a shared credential, not an individual. Never log the actual key
 or use it as `x-ms-client-request-id`. Untrusted incoming `x-litellm-call-id`
 is removed so clients cannot choose the native primary ID. An ingress fallback
 ID exists only for requests rejected before a native model call exists.
+
+### What the custom hook does
+
+The correlation is implemented by [audit.py](https://github.com/yelghali/foundry-apim-litellm/blob/main/extensions/audit.py):
+
+1. `audit:install` attaches middleware and transport observation after worker startup.
+2. `async_pre_call_hook` binds authenticated caller identity (`key_alias`, `user_id`, `team_id`) and the native call ID.
+3. Transport observation captures returned provider IDs and filter annotations from chat/Responses, including streaming frames.
+4. `persist()` writes only the allowlisted correlation fields under
+   `metadata.spend_logs_metadata.gateway_audit`.
+5. `async_post_call_success_hook` finalizes non-stream observations before serialization.
+
+This keeps custom attribution/reason fields queryable through LiteLLM native
+history, without enabling prompt/response message logging.
 
 ---
 
@@ -215,6 +222,17 @@ recorded native call ID. Old/missing annotations remain `unknown`, not success.
 Very early authentication failures may have no native SpendLogs record; this
 API is not a complete security/authentication-rejection ledger.
 
+### Real-tested sample request/log/response artifacts
+
+Sanitized artifacts from real Azure tests are included:
+
+- [request-chat-success.json](samples/request-chat-success.json)
+- [response-chat-success.json](samples/response-chat-success.json)
+- [native-log-summary.json](samples/native-log-summary.json)
+- [native-log-row-prompt-blocked.json](samples/native-log-row-prompt-blocked.json)
+- [native-log-row-completion-filtered.json](samples/native-log-row-completion-filtered.json)
+- [roundtrip-success-live.json](samples/roundtrip-success-live.json)
+
 ---
 
 # Tests and verification
@@ -260,6 +278,11 @@ unable to override server-owned attribution. **46 focused tests passed in the
 final image** (15 audit + 31 query tests); the version compatibility suite
 separately passed 108 tests. Both temporary keys were revoked and the test tunnel
 stopped. The ordinary gateways/model deployment were not changed.
+
+A fresh post-documentation roundtrip was also executed against the live
+`correlation-10827` pod: request -> gateway response -> native `/spend/logs/v2`
+record retrieval, then temporary key revocation. See
+[roundtrip-success-live.json](samples/roundtrip-success-live.json).
 
 ### Inspect this isolated lab
 

@@ -1,0 +1,7 @@
+{
+  "note": "Sanitized real-tested gateway response receipt (metadata only)",
+  "status_code": 200,
+  "x-gateway-request-id": "d2031f66-37cb-4228-b0c5-4151b7e5143b",
+  "litellm_call_id": "d2031f66-37cb-4228-b0c5-4151b7e5143b",
+  "finish_reason": "stop"
+}
