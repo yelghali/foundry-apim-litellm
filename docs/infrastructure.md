@@ -30,9 +30,33 @@ foreach ($provider in @(
   'Microsoft.Network', 'Microsoft.ContainerService', 'Microsoft.Compute',
   'Microsoft.ManagedIdentity', 'Microsoft.Storage', 'Microsoft.KeyVault',
   'Microsoft.DBforPostgreSQL', 'Microsoft.CognitiveServices',
-  'Microsoft.ContainerRegistry', 'Microsoft.ApiManagement', 'Microsoft.App'
+  'Microsoft.ContainerRegistry', 'Microsoft.ApiManagement', 'Microsoft.App',
+  'Microsoft.Web', 'Microsoft.Search', 'Microsoft.OperationalInsights',
+  'Microsoft.Insights'
 )) { az provider register --namespace $provider --wait }
 ```
+
+APIM Standard v2's delegated outbound subnet also requires `Microsoft.Web`;
+registering only `Microsoft.ApiManagement` is insufficient.
+
+On the tested internal subscription, AKS's public-IP creation additionally failed
+with `SubscriptionNotRegisteredForFeature` naming
+`Microsoft.Network/AllowBringYourOwnPublicIpAddress`. If the actual operation
+reports that prerequisite, an authorized subscription operator can register it:
+
+```powershell
+az feature register --namespace Microsoft.Network --name AllowBringYourOwnPublicIpAddress
+az feature show --namespace Microsoft.Network --name AllowBringYourOwnPublicIpAddress --query properties.state -o tsv
+# Wait for Registered, then propagate it:
+az provider register --namespace Microsoft.Network --wait
+```
+
+Do not delete an existing cluster merely because the Terraform create poll timed
+out. Inspect `az aks operation show-latest`, fix the reported prerequisite and
+reconcile the existing resource. In this deployment a no-configuration-change
+ARM reconciliation recovered it after the feature was registered. The recovered
+resource was imported into its original Terraform state before completing the
+remaining federation/RBAC resources.
 
 Create a Git-ignored `.local` directory at the repository root and restrict its ACL
 to the operator and SYSTEM. Local state and bootstrap exports contain credentials;
@@ -151,6 +175,8 @@ Write-Vars foundry @{
   additional_model_principal_ids = @($aks.identities.'litellm-dedicated'.principal_id)
   aks_kubelet_principal_id = $aks.kubelet_principal_id
   log_analytics_workspace_id = $aks.log_analytics_workspace_id
+  model_name = 'gpt-4.1-mini'
+  model_version = '2025-04-14'
   model_capacity = 10
 }
 # Initialize/apply data and Foundry, then export the contract.
@@ -160,6 +186,14 @@ kubelogin convert-kubeconfig --login azurecli --kubeconfig .local\kubeconfig
 kubectl --kubeconfig .local\kubeconfig get nodes
 kubectl --kubeconfig .local\kubeconfig apply -f infra\aks\container-azm-ms-agentconfig.yaml
 ```
+
+For new deployments, verify model availability and quota in the selected region.
+On 2026-12-09 Azure rejected new `gpt-4o-mini` / `2024-07-18` deployments with
+`ServiceModelDeprecating`. The example above selects the catalog-listed
+`gpt-4.1-mini` version explicitly. The root's older defaults remain unchanged
+to avoid unintentionally replacing an existing lab's model. `model_name` and
+`model_version` must be chosen together; changing the deployment name requires
+reviewing the Terraform plan and updating consumers from the exported contract.
 
 The AKS root now owns the audit Log Analytics workspace and managed-identity
 Azure Monitor collection resources. Pass its exact
@@ -226,6 +260,13 @@ zone is intended for Private Link, not delegated integration.
 Reserved LiteLLM internal addresses are `10.250.0.10` (shared), `.12` (dedicated),
 and `.13` (user). FastMCP uses `.11`; platform manifests must actually create
 these services. Reservations are contract values, not allocated NICs.
+The optional static browser demo uses the separate `demo_private_ip` contract
+value `.14`. APIM publishes `/demo/` only when its `demo_private_ip` input is
+explicitly supplied. It serves static assets, not an alternate AI proxy.
+For local browser development, `browser_origins` accepts only explicit origins;
+when enabled, APIM's own default origin is included as well. This prevents
+same-origin POSTs being terminated by an unmatched CORS policy. Custom domains
+must be added explicitly; no wildcard browser origin is accepted.
 
 APIM Standard v2 exposes public HTTPS ingress with private outbound integration.
 `profiles={}` creates no APIs and no caller audience is silently selected.

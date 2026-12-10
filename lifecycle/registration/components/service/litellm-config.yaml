@@ -28,6 +28,15 @@ general_settings:
   agent_access_default_deny: true
   disable_spend_logs: true
 mcp_servers:
+  workiq:
+    server_id: workiq
+    mcp_info: {server_name: workiq}
+    alias: workiq
+    url: https://workiq.svc.cloud.microsoft/mcp
+    transport: http
+    auth_type: bearer_token
+    allowed_tools: [ask]
+    allow_all_keys: false
   foundry_iq_acl:
     server_id: foundry-iq-acl
     mcp_info: {server_name: foundry-iq-acl}

@@ -86,3 +86,50 @@ def test_failed_key_file_protection_revokes_only_newly_issued_key(tmp_path, monk
         assert not output.exists()
     text = capsys.readouterr().out
     assert "sk-admin-test-only" not in text and "sk-consumer-test-only" not in text
+
+
+@pytest.mark.parametrize("include_workiq", [False, True])
+def test_workiq_grant_is_explicit_and_never_implicit(tmp_path, monkeypatch, include_workiq):
+    monkeypatch.setattr("sys.argv", [
+        "issue", "--certificate", "unused", "--output", str(tmp_path / "workiq.key"),
+        *(["--include-workiq"] if include_workiq else []),
+    ])
+    monkeypatch.setenv("LITELLM_ADMIN_KEY", "sk-admin-test-only")
+    agents = [{"agent_name": name, "agent_id": name + "-id"} for name in ("hosted", "prompt")]
+    servers = [{"server_name": "blob", "server_id": "blob-id"},
+               {"server_name": "foundry_iq", "server_id": "foundry-iq"},
+               {"server_name": "workiq", "server_id": "workiq"}]
+    with patch("lifecycle.issue_consumer_key.LoopbackTLS"), \
+         patch("lifecycle.issue_consumer_key.requests.Session") as factory:
+        session = factory.return_value.__enter__.return_value
+        session.get.side_effect = [Mock(json=Mock(return_value=agents)), Mock(json=Mock(return_value=servers))]
+        session.post.return_value = Mock(json=Mock(return_value={}))
+        with pytest.raises(RuntimeError, match="did not return a consumer key"):
+            main()
+        granted = session.post.call_args.kwargs["json"]["object_permission"]["mcp_servers"]
+        assert granted == ["blob-id", "foundry-iq"] + (["workiq"] if include_workiq else [])
+
+
+def test_model_tool_demo_mode_never_grants_agent_models_or_queries_agent_registry(tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.argv", [
+        "issue", "--certificate", "unused", "--output", str(tmp_path / "demo.key"),
+        "--include-workiq", "--models-and-tools-only",
+    ])
+    monkeypatch.setenv("LITELLM_ADMIN_KEY", "sk-admin-test-only")
+    servers = [{"server_name": "blob", "server_id": "blob-id"},
+               {"server_name": "foundry_iq", "server_id": "foundry-iq"},
+               {"server_name": "workiq", "server_id": "workiq"}]
+    with patch("lifecycle.issue_consumer_key.LoopbackTLS"), \
+         patch("lifecycle.issue_consumer_key.requests.Session") as factory:
+        session = factory.return_value.__enter__.return_value
+        session.get.return_value = Mock(json=Mock(return_value=servers))
+        session.post.return_value = Mock(json=Mock(return_value={}))
+        with pytest.raises(RuntimeError, match="did not return a consumer key"):
+            main()
+        session.get.assert_called_once()
+        assert session.get.call_args.args[0].endswith("/v1/mcp/server")
+        assert session.post.call_args.kwargs["json"] == {
+            "key_alias": "demo", "models": ["enterprise-chat"],
+            "object_permission": {"agents": [], "mcp_servers": ["blob-id", "foundry-iq", "workiq"]},
+            "allowed_routes": ["/v1/chat/completions", "/chat/completions", "mcp_routes"],
+        }

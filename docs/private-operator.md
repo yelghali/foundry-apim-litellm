@@ -34,13 +34,25 @@ $previousProxy = $env:HTTPS_PROXY
 $previousNoProxy = $env:NO_PROXY
 try {
   $env:HTTPS_PROXY = "http://127.0.0.1:8888"
-  $env:NO_PROXY = "localhost,127.0.0.1,management.azure.com,login.microsoftonline.com,graph.microsoft.com"
+  $kubeServer = kubectl --kubeconfig .local\kubeconfig config view --minify -o 'jsonpath={.clusters[0].cluster.server}'
+  $kubeHost = ([uri]$kubeServer).DnsSafeHost
+  $env:NO_PROXY = "localhost,127.0.0.1,management.azure.com,login.microsoftonline.com,graph.microsoft.com,$kubeHost"
   azd -C agents deploy hosted --no-prompt
 } finally {
   $env:HTTPS_PROXY = $previousProxy
   $env:NO_PROXY = $previousNoProxy
 }
 ```
+
+The exact AKS API hostname must bypass the restricted Foundry CONNECT proxy:
+the declared IQ hook invokes `kubectl`. Do not loosen the proxy's destination
+allowlist to make Kubernetes requests pass through it.
+If using a portable compatible azd, prepend its directory to `PATH` for the
+whole command as well as invoking that binary. `AzureDeveloperCLICredential`
+starts a child `azd auth token`; an older global binary can otherwise break an
+apparently authenticated deployment. Refresh the actual tenant's azd sign-in
+through normal interactive/device approval if its cached user/subscription
+metadata is stale.
 
 Example operator pod (not a platform workload):
 

@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1100" viewBox="0 0 1600 1100" style="max-width:100%;height:auto" role="img" aria-labelledby="title description">
+  <title id="title">Foundry IQ authentication: two identities, not end-to-end delegation</title>
+  <desc id="description">The browser obtains a gateway user token through authorization code and PKCE. APIM validates it and LiteLLM checks a separate consumer key. The AKS gateway uses Workload Identity federation to obtain its own app-only Search access token. Search authorizes the gateway managed identity through Azure RBAC, not the browser user. The optional document ACL route adds a delegated Search user proof without using gateway OBO.</desc>
+  <defs>
+    <marker id="blue-end" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse"><path d="M1 1L8 5L1 9" fill="none" stroke="#0078d4" stroke-width="2"/></marker>
+    <marker id="green-end" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse"><path d="M1 1L8 5L1 9" fill="none" stroke="#107c10" stroke-width="2"/></marker>
+  </defs>
+  <style>
+    text { font-family: "Segoe UI", Arial, Helvetica, sans-serif; fill: #000000; }
+    .card { stroke-width: 1.5; }
+    .flow { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <rect id="page" x="0" y="0" width="1600" height="1100" fill="#ffffff"/>
+  <text id="heading" x="56" y="72" font-size="32" font-weight="700">Foundry IQ: two identities, not end-to-end delegation</text>
+  <text id="subtitle" x="56" y="108" font-size="17">Current /iq/mcp flow  |  Caller authorization and backend authorization are independent.</text>
+
+  <g id="takeaway-group">
+    <rect id="takeaway" x="56" y="136" width="1488" height="74" rx="14" fill="#fff4ce" stroke="#f7630c" class="card"/>
+    <text id="takeaway-title" x="80" y="167" font-size="21" font-weight="700">OAuth 2.0: yes.  On-Behalf-Of to Search: no.</text>
+    <text id="takeaway-body" x="80" y="193" font-size="15">Search sees the gateway managed identity. A browser sign-in does not automatically become per-user document authorization.</text>
+  </g>
+
+  <text id="request-label" x="56" y="253" font-size="15" font-weight="700">RETRIEVAL REQUEST</text>
+  <rect id="aks-boundary" x="812" y="260" width="348" height="510" rx="18" fill="none" stroke="#107c10" stroke-width="1.5" stroke-dasharray="7 6" data-container="true"/>
+  <text id="aks-label" x="832" y="284" font-size="13" font-weight="700">PRIVATE AKS WORKLOAD</text>
+
+  <g id="browser-group">
+    <rect id="browser" x="56" y="302" width="250" height="178" rx="15" fill="#cfe4fa" stroke="#0078d4" class="card"/>
+    <text id="browser-title" x="76" y="337" font-size="21" font-weight="700">Browser / app</text>
+    <text id="browser-line1" x="76" y="370" font-size="14">MSAL Microsoft sign-in</text>
+    <text id="browser-line2" x="76" y="394" font-size="14">Authorization code + PKCE</text>
+    <text id="browser-line3" x="76" y="426" font-size="13">Holds a gateway user token</text>
+    <text id="browser-line4" x="76" y="449" font-size="13">and a restricted LiteLLM key</text>
+  </g>
+
+  <g id="apim-group">
+    <rect id="apim" x="446" y="302" width="250" height="178" rx="15" fill="#cfe4fa" stroke="#0078d4" class="card"/>
+    <text id="apim-title" x="466" y="337" font-size="21" font-weight="700">API Management</text>
+    <text id="apim-line1" x="466" y="370" font-size="14">Validate Entra caller JWT</text>
+    <text id="apim-line2" x="466" y="394" font-size="14">Tenant + gateway audience</text>
+    <text id="apim-line3" x="466" y="426" font-size="13">Require LiteLLM key header</text>
+    <text id="apim-line4" x="466" y="449" font-size="13">Forward to the private gateway</text>
+  </g>
+
+  <g id="gateway-group">
+    <rect id="gateway" x="832" y="302" width="308" height="178" rx="15" fill="#dff6dd" stroke="#107c10" class="card"/>
+    <text id="gateway-title" x="852" y="337" font-size="21" font-weight="700">LiteLLM gateway</text>
+    <text id="gateway-line1" x="852" y="370" font-size="14">Check virtual key + MCP object grant</text>
+    <text id="gateway-line2" x="852" y="394" font-size="14">Route /iq/mcp to the fixed KB URL</text>
+    <text id="gateway-line3" x="852" y="426" font-size="13">Custom mcp_workload auth hook:</text>
+    <text id="gateway-line4" x="852" y="449" font-size="13">attach the renewable Search token</text>
+  </g>
+
+  <g id="search-group">
+    <rect id="search" x="1276" y="302" width="268" height="178" rx="15" fill="#dff6dd" stroke="#107c10" class="card"/>
+    <text id="search-title" x="1296" y="337" font-size="21" font-weight="700">Foundry IQ / Search</text>
+    <text id="search-line1" x="1296" y="370" font-size="14">Native knowledge-base MCP</text>
+    <text id="search-line2" x="1296" y="394" font-size="14">Private endpoint + Azure RBAC</text>
+    <text id="search-line3" x="1296" y="426" font-size="13">Role: Search Index Data Reader</text>
+    <text id="search-line4" x="1296" y="449" font-size="13">Caller: gateway managed identity</text>
+  </g>
+
+  <polyline id="caller-flow" points="314,398 436,398" stroke="#0078d4" class="flow" marker-end="url(#blue-end)" data-from="browser" data-to="apim"/>
+  <text id="caller-flow-label1" x="325" y="354" font-size="12" font-weight="700">1. Gateway JWT</text>
+  <text id="caller-flow-label2" x="325" y="375" font-size="12">aud: gateway API</text>
+  <text id="caller-flow-label3" x="325" y="429" font-size="12">+ LiteLLM key</text>
+
+  <polyline id="forward-flow" points="704,398 822,398" stroke="#0078d4" class="flow" marker-end="url(#blue-end)" data-from="apim" data-to="gateway"/>
+  <text id="forward-flow-label1" x="710" y="354" font-size="12" font-weight="700">2. Same request</text>
+  <text id="forward-flow-label2" x="710" y="375" font-size="12">user JWT + key</text>
+
+  <polyline id="search-flow" points="1148,398 1266,398" stroke="#107c10" class="flow" marker-end="url(#green-end)" data-from="gateway" data-to="search"/>
+  <text id="search-flow-label1" x="1156" y="354" font-size="12" font-weight="700">4. App-only JWT</text>
+  <text id="search-flow-label2" x="1156" y="375" font-size="12">aud: Search</text>
+  <text id="search-flow-label3" x="1156" y="429" font-size="12">No user delegation</text>
+
+  <g id="user-issuer-group">
+    <rect id="user-issuer" x="56" y="576" width="640" height="156" rx="15" fill="#cfe4fa" stroke="#0078d4" class="card"/>
+    <text id="user-issuer-title" x="80" y="612" font-size="21" font-weight="700">Microsoft Entra ID - user sign-in</text>
+    <text id="user-issuer-line1" x="80" y="646" font-size="15">Issues a user access token for the gateway API.</text>
+    <text id="user-issuer-line2" x="80" y="673" font-size="14">OAuth 2.0 authorization code + PKCE; OIDC identifies the signed-in user.</text>
+    <text id="user-issuer-line3" x="80" y="704" font-size="14">The LiteLLM virtual key is separate API-key authorization, not OAuth.</text>
+  </g>
+  <polyline id="user-token-flow" points="176,566 176,490" stroke="#0078d4" class="flow" marker-end="url(#blue-end)" data-from="user-issuer" data-to="browser"/>
+  <text id="user-token-label" x="194" y="535" font-size="13">Gateway token issued to the browser</text>
+
+  <g id="sdk-group">
+    <rect id="sdk" x="832" y="576" width="308" height="156" rx="15" fill="#f3f2f1" stroke="#107c10" class="card"/>
+    <text id="sdk-title" x="852" y="611" font-size="19" font-weight="700">Azure Identity SDK</text>
+    <text id="sdk-line1" x="852" y="643" font-size="14">WorkloadIdentityCredential</text>
+    <text id="sdk-line2" x="852" y="667" font-size="13">Reads the projected service-account JWT</text>
+    <text id="sdk-line3" x="852" y="691" font-size="13">Federates as the gateway managed identity</text>
+    <text id="sdk-line4" x="852" y="715" font-size="13">No user assertion or client secret</text>
+  </g>
+  <polyline id="sdk-flow" points="986,488 986,566" stroke="#107c10" class="flow" marker-start="url(#green-end)" marker-end="url(#green-end)" data-from="gateway" data-to="sdk"/>
+  <text id="sdk-flow-label1" x="1003" y="517" font-size="12" font-weight="700">3. Get / refresh</text>
+  <text id="sdk-flow-label2" x="1003" y="539" font-size="12">Search token</text>
+
+  <g id="workload-issuer-group">
+    <rect id="workload-issuer" x="1276" y="576" width="268" height="156" rx="15" fill="#dff6dd" stroke="#107c10" class="card"/>
+    <text id="workload-issuer-title" x="1296" y="611" font-size="20" font-weight="700">Microsoft Entra ID</text>
+    <text id="workload-issuer-line1" x="1296" y="643" font-size="14" font-weight="700">Workload identity federation</text>
+    <text id="workload-issuer-line2" x="1296" y="667" font-size="13">Trust KSA issuer + subject + audience</text>
+    <text id="workload-issuer-line3" x="1296" y="691" font-size="13">Map to the managed identity</text>
+    <text id="workload-issuer-line4" x="1296" y="715" font-size="13">Issue an app-only Search token</text>
+  </g>
+  <polyline id="federation-flow" points="1148,654 1266,654" stroke="#107c10" class="flow" marker-start="url(#green-end)" marker-end="url(#green-end)" data-from="sdk" data-to="workload-issuer"/>
+  <text id="federation-flow-label1" x="1160" y="610" font-size="12" font-weight="700">Federated JWT</text>
+  <text id="federation-flow-label2" x="1160" y="632" font-size="12">OAuth token call</text>
+  <text id="federation-flow-label3" x="1160" y="687" font-size="12">Search JWT back</text>
+
+  <text id="scope-note" x="56" y="789" font-size="14">Token request: client_credentials + federated client_assertion.  Scope: https://search.azure.com/.default</text>
+
+  <rect id="comparison-boundary" x="56" y="824" width="1488" height="210" rx="18" fill="none" stroke="#919191" stroke-width="1.5" data-container="true"/>
+  <text id="comparison-title" x="80" y="856" font-size="16" font-weight="700">DO NOT CONFUSE THESE FLOWS</text>
+  <g id="acl-group">
+    <rect id="acl" x="80" y="875" width="718" height="134" rx="12" fill="#fff4ce" stroke="#f7630c" class="card"/>
+    <text id="acl-title" x="100" y="906" font-size="18" font-weight="700">Optional /iq-acl/mcp: native document permissions</text>
+    <text id="acl-line1" x="100" y="936" font-size="14">Authorization = gateway's app-only Search token</text>
+    <text id="acl-line2" x="100" y="960" font-size="13">x-ms-query-source-authorization = delegated Search user proof</text>
+    <text id="acl-line3" x="100" y="984" font-size="13">Search evaluates document ACLs. This is still not gateway OBO.</text>
+  </g>
+  <g id="obo-group">
+    <rect id="obo" x="822" y="875" width="698" height="134" rx="12" fill="#f3f2f1" stroke="#919191" class="card"/>
+    <text id="obo-title" x="842" y="906" font-size="18" font-weight="700">Where OBO is used elsewhere in this repo</text>
+    <text id="obo-line1" x="842" y="936" font-size="14">Delegated-user Blob MCP and agent routes can exchange a user assertion.</text>
+    <text id="obo-line2" x="842" y="960" font-size="14">WorkIQ instead receives the client's separate delegated user token.</text>
+    <text id="obo-line3" x="842" y="984" font-size="13">Neither behavior turns the normal /iq/mcp route into user OBO.</text>
+  </g>
+
+  <text id="footer" x="56" y="1073" font-size="13">Separate flows: Search's own managed identity indexes Blob; a later enterprise-chat request uses a separate model-audience workload token.</text>
+</svg>

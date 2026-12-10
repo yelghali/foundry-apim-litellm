@@ -17,6 +17,18 @@ variable "profiles" {
     error_message = "Every published API needs at least one explicit caller audience and a lowercase path segment."
   }
 }
+variable "browser_origins" {
+  description = "Explicit trusted SPA origins; empty keeps browser CORS disabled. Never use wildcard origins."
+  type        = set(string)
+  default     = []
+  validation {
+    condition = alltrue([for origin in var.browser_origins :
+      can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]+)?$", origin)) ||
+      can(regex("^http://localhost:[0-9]+$", origin))
+    ])
+    error_message = "Use explicit HTTPS origins or a localhost development origin, without paths or wildcards."
+  }
+}
 check "lab_management_audience" {
   assert {
     condition     = var.allow_lab_management_audience || alltrue(flatten([for p in values(var.profiles) : [for a in p.audiences : !startswith(a, "https://management.")]]))
@@ -78,6 +90,9 @@ resource "azurerm_api_management_api_policy" "profile" {
     delegated_user = each.value.delegated_user
     path           = each.value.path
     backend_id     = azurerm_api_management_backend.profile[each.key].name
+    browser_origins = length(var.browser_origins) == 0 ? [] : sort(distinct(concat(
+      tolist(var.browser_origins), [trimsuffix(azurerm_api_management.gateway.gateway_url, "/")]
+    )))
   })), "/condition='([^']*)'/", "condition=\"$1\"")
 }
 output "profile_endpoints" {

@@ -1,0 +1,17 @@
+model_list: []
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  litellm_key_header_name: x-litellm-api-key
+  ui_access_mode: admin_only
+  disable_spend_logs: true
+mcp_servers:
+  workiq:
+    server_id: workiq
+    mcp_info: {server_name: workiq}
+    alias: workiq
+    url: https://workiq.svc.cloud.microsoft/mcp
+    transport: http
+    auth_type: bearer_token
+    allowed_tools: [ask]
+    allow_all_keys: false

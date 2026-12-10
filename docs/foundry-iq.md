@@ -45,6 +45,66 @@ The verification fact is **ORION-742**, with a rollback window of **17 minutes**
 The consumer must retrieve these facts and a source reference before calling
 the model; the values are not accepted from the model's prior knowledge alone.
 
+## Authentication: OAuth, but not Foundry IQ OBO
+
+**Yes, OAuth 2.0 is used. No, the normal `/iq/mcp` route does not use
+On-Behalf-Of (OBO) to query Search as the signed-in user.** Caller access to the
+gateway and the gateway's access to Search are separate identity boundaries.
+
+![Foundry IQ authentication: caller OAuth, separate LiteLLM key, and app-only Search workload identity](images/foundry-iq-auth.svg)
+
+[Open the diagram](images/foundry-iq-auth.svg) |
+[Editable Excalidraw source](images/foundry-iq-auth.excalidraw)
+
+Compare FastMCP service identity, native OBO and WorkIQ forwarding in the
+[MCP authentication flows table](platform.md#mcp-authentication-flows).
+
+| Boundary | Authentication / authorization | Identity seen by the receiver |
+|---|---|---|
+| Browser to APIM | MSAL authorization-code flow with PKCE obtains a gateway-audience Entra access token; `Authorization: Bearer ...`. APIM validates tenant/audience; the delegated-user profile additionally requires `access_as_user`. | Signed-in user. Service-profile API tests can instead use an app-only gateway caller token. |
+| Consumer to LiteLLM | Separate opaque virtual key in `x-litellm-api-key: Bearer ...`; native key, route, model and MCP object-permission checks. **This API-key mechanism is not OAuth.** | The restricted LiteLLM key and its grants. |
+| LiteLLM to native IQ/Search | AKS Workload Identity federation obtains an **app-only** Search token; the backend receives `Authorization: Bearer <Search token>`. Azure RBAC grants the query identity `Search Index Data Reader` at Search-service scope in this lab. | The gateway's user-assigned managed identity, **not the browser user**. |
+
+### How the backend token is acquired
+
+The [workload auth extension](../extensions/mcp_workload.py) uses Azure Identity's
+`WorkloadIdentityCredential`. AKS projects a Kubernetes service-account OIDC JWT
+into the pod. Entra validates its configured federated identity trust
+(issuer, service-account subject and audience, normally
+`api://AzureADTokenExchange`) and issues a token for the gateway managed identity.
+This is the OAuth 2.0 **client-credentials grant with a federated JWT client
+assertion**, not a user assertion or an OBO grant. No client secret is needed.
+The requested scope is `https://search.azure.com/.default`.
+
+The extension caches and renews the token and attaches it only to the exact
+configured private knowledge-base MCP URL; redirects are forbidden. LiteLLM's
+MCP registry/proxy and the Microsoft knowledge-base endpoint are native;
+the renewable workload-token attachment is this repository's **custom
+in-process extension**, not claimed as built-in LiteLLM workload-MCP support.
+See Microsoft's [workload identity federation overview](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation).
+
+**This backend identity is unchanged across shared, dedicated and delegated-user
+gateway profiles.** Signing into the delegated-user gateway does not make IQ
+perform OBO. The normal KB route is not per-user document-ACL enforcement:
+authorized consumers query the corpus available through that KB as the gateway
+identity. The fixed destination and LiteLLM MCP grants constrain the exposed
+route; they do not narrow the managed identity's service-scoped Azure RBAC grant.
+
+### What changes with document ACLs?
+
+The separate [native ACL scenario](foundry-iq-acl.md), `/iq-acl/mcp`, retains the
+gateway's app-only Search bearer for service-operation authentication and adds
+the client's **delegated Search user token** in
+`x-ms-query-source-authorization`. The gateway validates the allowed user/client
+proof and native Search evaluates document permissions. This is still **not a
+gateway OBO exchange**. Service RBAC, KB/index scoping and document ACLs are
+different controls.
+
+Actual OBO is used elsewhere for delegated-user Blob MCP and agent routes.
+[WorkIQ](workiq.md) is another distinct flow: the client supplies a separate
+delegated WorkIQ token through `x-mcp-workiq-authorization`. Neither changes
+the default Foundry IQ authentication described here.
+
 ## Ownership and deployment order
 
 | Layer | Owner / visible integration | Purpose |

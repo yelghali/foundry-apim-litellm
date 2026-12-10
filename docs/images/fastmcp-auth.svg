@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1250" viewBox="0 0 1600 1250" style="max-width:100%;height:auto" role="img" aria-labelledby="title description">
+<title id="title">FastMCP authentication: workload identity versus native Entra OBO</title>
+<desc id="description">Service profiles use a custom Azure Identity workload-token attachment hook. The delegated-user profile uses native LiteLLM Entra OBO. FastMCP validates incoming MCP-audience tokens. Both profiles access Blob using FastMCP's own managed identity, not user delegation to Storage.</desc>
+<style>text{font-family:"Segoe UI",Arial,Helvetica,sans-serif;fill:#000000}polyline{stroke-linecap:round;stroke-linejoin:round}</style>
+<defs><marker id="blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse"><path d="M1 1L8 5L1 9" fill="none" stroke="#0078d4" stroke-width="2"/></marker><marker id="green" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse"><path d="M1 1L8 5L1 9" fill="none" stroke="#107c10" stroke-width="2"/></marker></defs>
+<rect width="1600" height="1250" fill="#ffffff"/>
+<text id="heading" x="40" y="65" font-size="32" font-weight="700">FastMCP on AKS: application identity or delegated OBO</text>
+<text id="subtitle" x="40" y="105" font-size="17">Same private MCP server and Blob tools. Different caller identities and token-acquisition paths.</text>
+<g id="takeaway-group">
+<rect id="takeaway" x="40" y="135" width="1520" height="65" rx="15" fill="#fff4ce" stroke="#f7630c" stroke-width="1.5"/>
+<text id="takeaway-title" x="60" y="168" font-size="22" font-weight="700">Custom workload-token attachment is not the same thing as custom OBO.</text>
+</g>
+<text id="entry" x="40" y="235" font-size="15" font-weight="700">BEFORE BOTH FLOWS: APIM validates the gateway caller token; LiteLLM validates the restricted consumer key.</text>
+<rect id="service-frame" x="40" y="270" width="1520" height="370" rx="15" fill="none" stroke="#107c10" stroke-width="1.5"/>
+<text id="service-label" x="60" y="305" font-size="22" font-weight="700">A  SHARED / DEDICATED - gateway application identity</text>
+<g id="service-gateway-group">
+<rect id="service-gateway" x="70" y="340" width="330" height="130" rx="15" fill="#dff6dd" stroke="#107c10" stroke-width="1.5"/>
+<text id="service-gateway-title" x="90" y="373" font-size="20" font-weight="700">LiteLLM gateway</text>
+<text id="service-gateway-0" x="90" y="403" font-size="13">Custom mcp_workload.py + Azure Identity</text>
+<text id="service-gateway-1" x="90" y="426" font-size="13">Acquire / refresh MCP-audience app token</text>
+</g>
+<g id="service-mcp-group">
+<rect id="service-mcp" x="720" y="340" width="350" height="130" rx="15" fill="#dff6dd" stroke="#107c10" stroke-width="1.5"/>
+<text id="service-mcp-title" x="740" y="373" font-size="20" font-weight="700">FastMCP on AKS</text>
+<text id="service-mcp-0" x="740" y="403" font-size="13">TokenVerifier checks signed Entra JWT</text>
+<text id="service-mcp-1" x="740" y="426" font-size="13">Audience + allowed gateway principal</text>
+</g>
+<g id="service-blob-group">
+<rect id="service-blob" x="1270" y="340" width="260" height="130" rx="15" fill="#dff6dd" stroke="#107c10" stroke-width="1.5"/>
+<text id="service-blob-title" x="1290" y="373" font-size="20" font-weight="700">Blob Storage</text>
+<text id="service-blob-0" x="1290" y="403" font-size="13">FastMCP reader managed identity</text>
+<text id="service-blob-1" x="1290" y="426" font-size="13">Container-scoped Azure RBAC</text>
+</g>
+<polyline id="service-call" points="410,405 710,405" fill="none" stroke="#107c10" stroke-width="2.5" marker-end="url(#green)"/>
+<text id="service-token1" x="440" y="366" font-size="14" font-weight="700">Authorization: Bearer</text>
+<text id="service-token2" x="440" y="389" font-size="14">app-only MCP token</text>
+<polyline id="service-storage" points="1080,405 1260,405" fill="none" stroke="#107c10" stroke-width="2.5" marker-end="url(#green)"/>
+<text id="service-storage1" x="1094" y="366" font-size="13" font-weight="700">App-only Storage JWT</text>
+<text id="service-storage2" x="1094" y="389" font-size="13">FastMCP's identity</text>
+<g id="service-entra-group">
+<rect id="service-entra" x="70" y="525" width="330" height="90" rx="15" fill="#dff6dd" stroke="#107c10" stroke-width="1.5"/>
+<text id="service-entra-title" x="90" y="558" font-size="18" font-weight="700">Microsoft Entra ID</text>
+<text id="service-entra-0" x="90" y="588" font-size="13">Federated KSA assertion -&gt; gateway MI</text>
+</g>
+<polyline id="service-issue" points="235,515 235,480" fill="none" stroke="#107c10" stroke-width="2.5" marker-end="url(#green)" marker-start="url(#green)"/>
+<text id="service-issue-label" x="260" y="502" font-size="12">MCP token</text>
+<text id="service-note1" x="440" y="535" font-size="15" font-weight="700">Why custom? This lab needs AKS federated, secretless MCP tokens with automatic renewal.</text>
+<text id="service-note2" x="440" y="566" font-size="14">The pinned native bearer-forwarding path does not acquire those workload tokens for us.</text>
+<text id="service-note3" x="440" y="593" font-size="14">The hook supplies instance-scoped resolved_auth, pins the destination and rejects redirects.</text>
+<text id="service-note4" x="440" y="620" font-size="14">Azure Identity performs standard OAuth client credentials with a federated JWT assertion.</text>
+<rect id="user-frame" x="40" y="675" width="1520" height="370" rx="15" fill="none" stroke="#0078d4" stroke-width="1.5"/>
+<text id="user-label" x="60" y="710" font-size="22" font-weight="700">B  DELEGATED-USER - native LiteLLM Entra On-Behalf-Of</text>
+<g id="user-gateway-group">
+<rect id="user-gateway" x="70" y="745" width="330" height="130" rx="15" fill="#cfe4fa" stroke="#0078d4" stroke-width="1.5"/>
+<text id="user-gateway-title" x="90" y="778" font-size="20" font-weight="700">LiteLLM gateway</text>
+<text id="user-gateway-0" x="90" y="808" font-size="13">auth_type: oauth2_token_exchange</text>
+<text id="user-gateway-1" x="90" y="831" font-size="13">token_exchange_profile: entra_obo</text>
+</g>
+<g id="user-mcp-group">
+<rect id="user-mcp" x="720" y="745" width="350" height="130" rx="15" fill="#cfe4fa" stroke="#0078d4" stroke-width="1.5"/>
+<text id="user-mcp-title" x="740" y="778" font-size="20" font-weight="700">FastMCP on AKS</text>
+<text id="user-mcp-0" x="740" y="808" font-size="13">Verify user + allowed client + tools.read</text>
+<text id="user-mcp-1" x="740" y="831" font-size="13">User identity reaches MCP, not Storage</text>
+</g>
+<g id="user-blob-group">
+<rect id="user-blob" x="1270" y="745" width="260" height="130" rx="15" fill="#dff6dd" stroke="#107c10" stroke-width="1.5"/>
+<text id="user-blob-title" x="1290" y="778" font-size="20" font-weight="700">Blob Storage</text>
+<text id="user-blob-0" x="1290" y="808" font-size="13">FastMCP reader managed identity</text>
+<text id="user-blob-1" x="1290" y="831" font-size="13">Same storage identity as flow A</text>
+</g>
+<polyline id="user-call" points="410,810 710,810" fill="none" stroke="#0078d4" stroke-width="2.5" marker-end="url(#blue)"/>
+<text id="user-token1" x="440" y="771" font-size="14" font-weight="700">Authorization: Bearer</text>
+<text id="user-token2" x="440" y="794" font-size="14">NEW delegated MCP token</text>
+<polyline id="user-storage" points="1080,810 1260,810" fill="none" stroke="#107c10" stroke-width="2.5" marker-end="url(#green)"/>
+<text id="user-storage1" x="1094" y="771" font-size="13" font-weight="700">App-only Storage JWT</text>
+<text id="user-storage2" x="1094" y="794" font-size="13">Not the user's token</text>
+<g id="user-entra-group">
+<rect id="user-entra" x="70" y="930" width="330" height="90" rx="15" fill="#cfe4fa" stroke="#0078d4" stroke-width="1.5"/>
+<text id="user-entra-title" x="90" y="963" font-size="18" font-weight="700">Microsoft Entra ID</text>
+<text id="user-entra-0" x="90" y="993" font-size="13">Gateway credential + user assertion</text>
+</g>
+<polyline id="user-issue" points="235,920 235,885" fill="none" stroke="#0078d4" stroke-width="2.5" marker-end="url(#blue)" marker-start="url(#blue)"/>
+<text id="user-issue-label" x="260" y="907" font-size="12">OBO exchange</text>
+<text id="user-note1" x="440" y="940" font-size="15" font-weight="700">Native LiteLLM exchanges the gateway-audience user assertion for an MCP-audience token.</text>
+<text id="user-note2" x="440" y="971" font-size="14">No custom MCP OBO implementation: our server code defines the token-validation policy.</text>
+<text id="user-note3" x="440" y="998" font-size="14">Reusing the gateway JWT directly at FastMCP would fail its audience check.</text>
+<text id="user-note4" x="440" y="1025" font-size="14">A client-supplied MCP bearer is another possible design, but it is not this deployed OBO flow.</text>
+<g id="boundary-group">
+<rect id="boundary" x="40" y="1080" width="1520" height="100" rx="15" fill="#fff4ce" stroke="#f7630c" stroke-width="1.5"/>
+<text id="boundary-title" x="60" y="1113" font-size="21" font-weight="700">OBO stops at FastMCP. Blob reads still use FastMCP's own managed identity in BOTH flows.</text>
+<text id="boundary-0" x="60" y="1143" font-size="13">Authentication identifies the caller; this sample does not implement per-user Blob document permissions.</text>
+</g>
+<text id="footer" x="40" y="1218" font-size="14">Related: WorkIQ forwards a client-acquired delegated token; Foundry IQ also uses the custom workload-token hook for Search.</text>
+</svg>

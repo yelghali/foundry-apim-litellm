@@ -46,6 +46,16 @@ variable "deploy_model" {
   type    = bool
   default = true
 }
+variable "model_name" {
+  description = "Model/deployment name. Existing labs retain their default; select an available model for new deployments."
+  type        = string
+  default     = "gpt-4o-mini"
+}
+variable "model_version" {
+  description = "Explicit model version supported in the selected region."
+  type        = string
+  default     = "2024-07-18"
+}
 variable "model_capacity" {
   description = "GlobalStandard quota units (1,000 TPM each for this deployment). Ten units support sequential educational end-to-end tests."
   type        = number
@@ -79,7 +89,7 @@ module "foundry" {
   pe_subnet_id         = var.endpoint_subnet_id
   agent_subnet_id      = var.agent_subnet_id
   private_dns_zone_ids = var.private_dns_zone_ids
-  model                = var.deploy_model ? { name = "gpt-4o-mini", version = "2024-07-18", sku = "GlobalStandard", capacity = var.model_capacity } : null
+  model                = var.deploy_model ? { name = var.model_name, version = var.model_version, sku = "GlobalStandard", capacity = var.model_capacity } : null
 }
 module "project" {
   source                  = "../modules/project"
@@ -194,7 +204,7 @@ output "contract" {
     project_endpoint           = module.project.project.endpoint
     project_principal_id       = module.project.project.principal_id
     model_endpoint             = "https://${var.name}.openai.azure.com/"
-    model_deployment           = var.deploy_model ? "gpt-4o-mini" : null
+    model_deployment           = var.deploy_model ? var.model_name : null
     model_deployment_id        = module.foundry.account.deployment_id
     model_capacity             = var.deploy_model ? var.model_capacity : null
     agent_subnet_id            = var.agent_subnet_id

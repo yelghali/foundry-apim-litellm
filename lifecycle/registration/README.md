@@ -184,3 +184,16 @@ The key alias defaults to that output filename's stem, so
 colliding with an older `demo-consumer` key. Override it with
 `--key-alias <unique-name>` when necessary. Keep old keys until the replacement
 passes live validation; issuing a replacement does not revoke them.
+## Optional Microsoft 365 WorkIQ
+
+All native registries also include the fixed `workiq` MCP server at
+`/workiq/mcp`, with only `ask` exposed and `allow_all_keys: false`.
+Existing consumer keys are unchanged. Issue a new key with `--include-workiq`
+and supply a separate delegated WorkIQ user token using native per-server
+credential forwarding. See [WorkIQ setup and authentication](../../docs/workiq.md)
+for tenant billing prerequisites and measured live-test limitations.
+
+For the narrower browser IQ demo, `--models-and-tools-only` issues only the
+normal chat-model and selected MCP grants, with no agent permissions/models.
+That explicit opt-in does not require registered agents; the default full-demo
+issuer and this guide's agent-publication prerequisites remain unchanged.

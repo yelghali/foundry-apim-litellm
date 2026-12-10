@@ -1,5 +1,22 @@
 # Consumer examples
 
+For Microsoft 365 Copilot through the separate `/workiq/mcp` route, see
+[WorkIQ authentication, deployment and acceptance checks](workiq.md).
+It requires an explicitly granted key, a separate delegated WorkIQ user token
+and tenant usage-based billing; it does not reuse Foundry IQ authentication.
+
+For the [clean browser demo](../demo/README.md), sign in with Microsoft, load a
+restricted model/MCP key file and run the three cards. This uses the real Azure
+gateway even when the frontend is hosted on localhost. The native admin UI
+login alone does not provide Microsoft 365 authentication.
+
+The operator can reproduce real API acceptance with
+`python scripts\validate_iq_demo.py --profile shared --key-file <private-key-file>`.
+Use `dedicated` or `user` for the other profiles. Add `--existing-consumers`
+with an agent-enabled key to run the original complete profile consumer;
+`--include-acl` and `--hosted-mcp` test those separately prepared scenarios.
+No token or key values are printed by this runner.
+
 Run commands from this repository's root. Each file in `examples` is deliberately
 self-contained: copy one script and `requirements.txt` to your own project.
 There is no shared scenario library, Azure SDK, token cache, or Kubernetes dependency.

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foundry IQ + WorkIQ | LiteLLM demo</title>
+<script nonce="%CSP_NONCE%">
+  (() => {
+    const param = new URLSearchParams(window.location.search).get("clawpilotTheme");
+    const theme =
+      param || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    document.documentElement.setAttribute("data-theme", theme);
+  })();
+</script>
+<style nonce="%CSP_NONCE%">
+:root {
+  color-scheme: light;
+  --cp-bg: #f7f4ef;
+  --cp-bg-elevated: #fcfbf8;
+  --cp-surface: #ffffff;
+  --cp-surface-soft: #f5f5f5;
+  --cp-border: #dedede;
+  --cp-border-strong: #919191;
+  --cp-text: #242424;
+  --cp-text-muted: #5c5c5c;
+  --cp-text-soft: #6f6f6f;
+  --cp-accent: #b11f4b;
+  --cp-accent-hover: #9a1a41;
+  --cp-accent-soft: rgba(177, 31, 75, 0.08);
+  --cp-accent-fg: #ffffff;
+  --cp-success: #16a34a;
+  --cp-danger: #dc2626;
+  --cp-warning: #f59e0b;
+  --cp-link: #0078d4;
+  --cp-shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
+  --cp-overlay: rgba(255, 255, 255, 0.8);
+  --cp-panel: rgba(255, 255, 255, 0.86);
+  --cp-panel-strong: rgba(255, 255, 255, 0.96);
+  --cp-sheen: rgba(255, 255, 255, 0.55);
+  --cp-highlight: rgba(177, 31, 75, 0.12);
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --cp-bg: #3d3b3a;
+  --cp-bg-elevated: #343231;
+  --cp-surface: #292929;
+  --cp-surface-soft: #2e2e2e;
+  --cp-border: #474747;
+  --cp-border-strong: #5f5f5f;
+  --cp-text: #dedede;
+  --cp-text-muted: #919191;
+  --cp-text-soft: #b0b0b0;
+  --cp-accent: #fd8ea1;
+  --cp-accent-hover: #fb7b91;
+  --cp-accent-soft: rgba(253, 142, 161, 0.14);
+  --cp-accent-fg: #1a1a1a;
+  --cp-success: #4ade80;
+  --cp-danger: #f87171;
+  --cp-warning: #fbbf24;
+  --cp-link: #4da6ff;
+  --cp-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+  --cp-overlay: rgba(41, 41, 41, 0.88);
+  --cp-panel: rgba(41, 41, 41, 0.72);
+  --cp-panel-strong: rgba(41, 41, 41, 0.96);
+  --cp-sheen: rgba(255, 255, 255, 0.04);
+  --cp-highlight: rgba(253, 142, 161, 0.12);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--cp-bg); color: var(--cp-text); font: 16px/1.5 "Segoe UI", Aptos, Calibri, -apple-system, BlinkMacSystemFont, sans-serif; }
+main { max-width: 1200px; margin: auto; padding: 32px 24px; }
+h1 { margin: 4px 0 12px; font-size: 32px; } h2 { font-size: 21px; margin-top: 0; }
+.eyebrow { color: var(--cp-accent); font-weight: 600; letter-spacing: 1px; }
+.muted, small { color: var(--cp-text-muted); }
+.card { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: 16px; padding: 24px; box-shadow: 0 0 2px var(--cp-highlight), 0 1px 2px var(--cp-accent-soft); }
+.session { margin: 24px 0; } .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(300px,1fr)); gap: 20px; }
+button, .file-label { background: var(--cp-accent); color: var(--cp-accent-fg); border: 1px solid var(--cp-accent); border-radius: .625rem; padding: 10px 16px; cursor: pointer; font: inherit; }
+button:hover, .file-label:hover { background: var(--cp-accent-hover); }
+button.secondary { background: var(--cp-surface); color: var(--cp-text); border-color: var(--cp-border-strong); }
+button:disabled { opacity: .55; cursor: wait; }
+button:focus-visible, .file-label:focus-within, textarea:focus { outline: 2px solid var(--cp-accent); outline-offset: 3px; }
+textarea { display: block; width: 100%; resize: vertical; min-height: 100px; background: var(--cp-bg-elevated); color: var(--cp-text); border: 1px solid var(--cp-border); border-radius: .625rem; padding: 12px; font: inherit; margin: 8px 0 16px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 380px; overflow: auto; padding: 12px; border-radius: .625rem; background: var(--cp-surface-soft); color: var(--cp-text); font: 13px/1.6 Consolas, "Courier New", Courier, monospace; }
+code { font-family: Consolas, "Courier New", Courier, monospace; overflow-wrap: anywhere; }
+.file-label input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+#status { background: var(--cp-accent-soft); border-left: 4px solid var(--cp-accent); padding: 12px; border-radius: .625rem; }
+#status.error { border-color: var(--cp-danger); color: var(--cp-danger); }
+details { margin-top: 16px; } footer { margin-top: 24px; color: var(--cp-text-muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">REAL REQUESTS / NO MOCK RESPONSES</div>
+  <h1>Foundry IQ + WorkIQ, through LiteLLM</h1>
+  <p class="muted">One gateway, two knowledge systems. Microsoft sign-in stays in your browser. The app has no shared WorkIQ user credential.</p>
+  <p><strong>Gateway:</strong> <code id="gateway">Loading configuration...</code></p>
+  <section class="card session" aria-label="Demo access">
+    <h2>1. Connect your user and restricted key</h2>
+    <p id="account">Not signed in</p>
+    <div class="row">
+      <button data-action="connect" disabled>Sign in with Microsoft</button>
+      <label class="file-label">Load restricted key file<input id="key-file" type="file" accept=".key,.txt" aria-label="Load restricted key file" disabled></label>
+      <button id="disconnect" class="secondary" disabled>Disconnect app</button>
+      <button data-action="all" disabled>Run all checks</button>
+    </div>
+    <p id="key-state" class="muted">No key loaded. Do not use the LiteLLM administrative key.</p>
+    <p id="status" role="status" aria-live="polite">Loading the demo...</p>
+  </section>
+  <div class="grid">
+    <section class="card">
+      <h2>2. Foundry model</h2>
+      <p class="muted">Checks the normal model alias through the same authenticated gateway.</p>
+      <button data-action="model" disabled>Check model</button>
+      <pre id="model-result" aria-label="Model result">Not run.</pre>
+    </section>
+    <section class="card">
+      <h2>3. Foundry IQ</h2>
+      <label for="iq-question">Question about indexed demo documents</label>
+      <textarea id="iq-question">Orion deployment rollback window and recovery verification code</textarea>
+      <button data-action="iq" disabled>Retrieve + answer</button>
+      <pre id="iq-result" aria-label="Foundry IQ answer">Not run.</pre>
+      <details><summary>Inspect actual retrieved evidence</summary><pre id="iq-evidence">No evidence retrieved.</pre></details>
+    </section>
+    <section class="card">
+      <h2>4. Microsoft 365 WorkIQ</h2>
+      <label for="workiq-question">Read-only question for your signed-in user</label>
+      <textarea id="workiq-question">What is my display name in Microsoft 365? Answer with only my display name.</textarea>
+      <button data-action="workiq" disabled>Ask WorkIQ</button>
+      <pre id="workiq-result" aria-label="WorkIQ answer">Not run.</pre>
+      <small>Uses a separate delegated WorkIQ token. Your tenant's WorkIQ spending policy applies.</small>
+    </section>
+  </div>
+  <footer>Tokens are handled by Microsoft's MSAL library in this app's browser session. The restricted key is kept only in memory. Loading a key file does not upload it anywhere except as authentication to the configured gateway. Foundry IQ uses the gateway workload identity; WorkIQ uses your Microsoft 365 identity.</footer>
+</main>
+<script type="module" src="./assets/app.js"></script>
+</body>
+</html>

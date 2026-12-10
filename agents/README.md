@@ -105,6 +105,16 @@ the tested CLI. The validated toolchain is azd `1.39.1`, agent extension `1.2.0`
 and project extension `1.1.1`; earlier versions are not claimed equivalent.
 Do not set both `project` and `image` on the hosted service.
 
+Use the compatible azd on `PATH` as well as invoking it directly: the extension's
+`AzureDeveloperCLICredential` launches a child `azd auth token`. In the fresh
+deployment, an older global binary caused a misleading authentication failure
+until the portable 1.39.1 directory was prepended to the command's `PATH`.
+If subscription/user metadata is stale, authenticate normally in the actual
+tenant rather than substituting another resource audience.
+The installed agent extension supports deployment preview for **hosted** agents
+only; the prompt manifest was validated by local doctor and deployed with the
+documented non-preview command.
+
 If endpoint/card publication is not performed by the installed extension,
 use the explicit native command `azd ai agent endpoint update hosted`.
 If prompt endpoint publication is not supported there, the separately

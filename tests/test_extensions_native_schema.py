@@ -71,3 +71,41 @@ def test_native_iq_registry_key_and_stable_identifier_are_valid():
     assert _pinned_config_server_id("foundry-iq", "foundry_iq") == "foundry-iq"
     with pytest.raises(Exception, match="cannot contain"):
         _validate_config_server_names({"foundry-iq": {"alias": "iq"}})
+
+
+def test_native_workiq_credential_is_selected_per_server_not_from_gateway_authorization():
+    pinned_runtime()
+    from pathlib import Path
+
+    import yaml
+    from starlette.datastructures import Headers
+
+    from litellm.mcp_client.client import MCPClient
+    from litellm.proxy.mcp_server.auth.user_api_key_auth_mcp import MCPRequestHandler
+    from litellm.proxy.mcp_server.mcp_server_manager import _server_auth_header_for
+    from litellm.types.mcp_server.mcp_server_manager import MCPServer
+
+    root = Path(__file__).parents[1]
+    headers = Headers({
+        "Authorization": "Bearer gateway-caller",
+        "x-litellm-api-key": "Bearer sk-consumer",
+        "x-mcp-workiq-authorization": "Bearer workiq-user",
+    })
+    scoped = MCPRequestHandler.get_mcp_server_auth_headers_from_headers(headers)
+    for path in (
+        "platform/base/litellm-config.yaml",
+        "platform/overlays/delegated-user/litellm-config.yaml",
+        "lifecycle/registration/components/service/litellm-config.yaml",
+        "lifecycle/registration/components/delegated/litellm-config.yaml",
+    ):
+        config = yaml.safe_load((root / path).read_text())["mcp_servers"]["workiq"]
+        server = MCPServer.model_validate({"name": "workiq", **config})
+        auth = _server_auth_header_for(server, scoped, None)
+        client = MCPClient(server_url=server.url, transport_type=server.transport,
+                           auth_type=server.auth_type, auth_value=auth)
+        assert client._get_auth_headers() == {"Authorization": "Bearer workiq-user"}
+        assert server.allowed_tools == ["ask"]
+        assert not server.allow_all_keys
+        assert server.authentication_token is None
+    blob = MCPServer(server_id="blob", name="blob", alias="blob", transport="http")
+    assert _server_auth_header_for(blob, scoped, None) is None

@@ -1,6 +1,33 @@
 <policies>
 	<inbound>
 		<base />
+%{ if length(browser_origins) > 0 ~}
+		<cors allow-credentials="false">
+			<allowed-origins>
+%{ for origin in browser_origins ~}
+				<origin>${origin}</origin>
+%{ endfor ~}
+			</allowed-origins>
+			<allowed-methods preflight-result-max-age="300">
+				<method>GET</method>
+				<method>POST</method>
+				<method>DELETE</method>
+			</allowed-methods>
+			<allowed-headers>
+				<header>authorization</header>
+				<header>x-litellm-api-key</header>
+				<header>x-mcp-workiq-authorization</header>
+				<header>content-type</header>
+				<header>accept</header>
+				<header>mcp-session-id</header>
+				<header>mcp-protocol-version</header>
+			</allowed-headers>
+			<expose-headers>
+				<header>mcp-session-id</header>
+				<header>mcp-protocol-version</header>
+			</expose-headers>
+		</cors>
+%{ endif ~}
 		<validate-azure-ad-token tenant-id="${tenant_id}" failed-validation-httpcode="401" failed-validation-error-message="A token for this gateway is required">
 			<audiences>
 %{ for audience in audiences ~}
@@ -16,7 +43,7 @@
 %{ endif ~}
 		</validate-azure-ad-token>
 		<choose>
-			<when condition='@(!System.Text.RegularExpressions.Regex.IsMatch(context.Request.OriginalUrl.Path, "^/${path}/(v1/(chat/completions|responses|models)|(blob|iq|iq-acl)/mcp|a2a/(hosted|prompt)(/\\.well-known/agent(-card)?\\.json)?)/?$"))'>
+			<when condition='@(!System.Text.RegularExpressions.Regex.IsMatch(context.Request.OriginalUrl.Path, "^/${path}/(v1/(chat/completions|responses|models)|(blob|iq|iq-acl|workiq)/mcp|a2a/(hosted|prompt)(/\\.well-known/agent(-card)?\\.json)?)/?$"))'>
 				<return-response>
 					<set-status code="403" reason="Only published AI routes are allowed" />
 				</return-response>

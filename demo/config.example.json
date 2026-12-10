@@ -1,0 +1,8 @@
+{
+  "tenantId": "REPLACE_TENANT_ID",
+  "clientId": "REPLACE_PUBLIC_TEST_CLIENT_ID",
+  "gatewayScope": "api://REPLACE_GATEWAY_APP_ID/.default",
+  "gatewayUrl": "https://REPLACE_APIM.azure-api.net/ai-shared-service",
+  "redirectUri": "http://localhost:8080/",
+  "modelAlias": "enterprise-chat"
+}

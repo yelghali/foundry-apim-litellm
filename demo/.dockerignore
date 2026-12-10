@@ -1,0 +1,7 @@
+node_modules
+dist
+test
+*.env
+config*.json
+serve.py
+README.md

@@ -12,3 +12,5 @@
 *.env
 !settings.env.example
 !*.env.example
+demo/node_modules/
+demo/dist/

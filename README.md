@@ -3,6 +3,11 @@
 A standalone, phased demo. This repository does **not** depend on the Shared
 Foundry Accelerator, its Day 0/Day 1 scripts, or a Python manifest renderer.
 
+**Interactive demo:** see the [browser/UI and API walkthrough](demo/README.md).
+The companion app supports Microsoft sign-in, a restricted key file, real
+Foundry IQ retrieval/grounding and WorkIQ queries through APIM/AKS. The native
+local LiteLLM admin UI is a separate operator experience.
+
 ## Architecture
 
 ```text
@@ -21,6 +26,7 @@ Backend VNet
       |------ private FastMCP -------- private Blob
       |------ Foundry IQ KB (native MCP)
       |          `-- Azure AI Search index <-- Blob indexer <-- demo documents
+      |------ WorkIQ hosted MCP (public HTTPS, delegated Microsoft 365 user)
       |
       `------ Foundry private endpoints
                  |-- private model
@@ -70,6 +76,19 @@ while supplying a real delegated Search user token for native document
 permission evaluation. The original `/iq/mcp` scenario is unchanged.
 KB source/index scoping and document ACLs are different controls; the guide
 explains and tests both.
+
+## WorkIQ MCP scenario
+
+The separate [Microsoft 365 WorkIQ scenario](docs/workiq.md) registers the
+hosted WorkIQ MCP endpoint through LiteLLM at `/workiq/mcp`, exposing only
+Copilot `ask`. Access requires an explicitly granted consumer key and a
+separate delegated WorkIQ user token; it does not use the gateway workload
+identity or Foundry IQ. The guide explains all three authentication credentials,
+tenant consent, required usage-based billing, and measured validation limits.
+Real public APIM/AKS API tests passed on shared, dedicated and delegated-user
+profiles. Both the local-hosted and Azure-hosted browser companion passed
+Microsoft sign-in and real model/IQ/WorkIQ requests. The WorkIQ profile answer
+was independently verified; it is not a document-grounding certification.
 
 ## Before starting
 
@@ -202,6 +221,7 @@ using `previous_response_id` is not certified by these tests.
 | Delegated MCP OBO | Native LiteLLM Entra token exchange |
 | Workload MCP | Custom in-process renewable-token HTTP auth |
 | Foundry IQ KB | Native knowledge-base MCP and Blob indexing; scoped workload-token attachment uses the same in-process MCP auth extension |
+| WorkIQ MCP | Native per-server delegated bearer forwarding; client-side public-client OAuth and encrypted token cache |
 | Agent Responses | Custom pre-call callback, fixed endpoint and preview URL compatibility |
 | Agent user OBO | Custom in-process assertion validation/token exchange |
 | GetTask forwarding | Pinned compatibility wrapper correcting legacy normalization |

@@ -1,5 +1,169 @@
 # Fresh-checkout Azure validation
 
+## 2026-12-09: recovered deployment and clean browser/API demo passed
+
+This follow-up supersedes the earlier blocked deployment attempts below.
+All five Terraform contracts are applied. Shared, dedicated and delegated-user
+LiteLLM/FastMCP deployments are Ready, as is the private static browser app.
+The real hosted and prompt agents were deployed as version 1 and published.
+No existing user cluster/workload was deleted to recover AKS.
+
+### Actual public APIM -> private AKS acceptance
+
+The original independent consumers and the new operator runner passed on
+**all three profiles**, using their separate database-backed restricted keys:
+
+| Scenario | Actual result |
+|---|---|
+| Model Chat Completions | Exact assistant marker |
+| Blob MCP | Verified service/dedicated identity or real delegated-user OBO identity/scope; actual seeded Blob marker |
+| Hosted Responses | Correct server agent reference and exact assistant marker |
+| Prompt Responses | Correct server agent reference and exact assistant marker |
+| Both agents, blocking A2A | Actual completed result with exact marker |
+| Both agents, background A2A | Separate GetTask polls returned completed artifacts with exact marker, not echoed input |
+| Foundry IQ | Actual indexed ORION-742, 17 minutes, source reference and grounded model answer citing orion-runbook.txt |
+| WorkIQ | Real delegated-user profile answer matched independently read Graph profile; no answer/token printed by the CLI |
+| Protected IQ ACL route | Allowed fact/citation returned; denied-topic and excluded-index markers absent |
+| Hosted private MCP diagnostic | Actual hosted runtime identity reached the private Blob MCP service and returned the real seeded marker |
+
+The native ACL lifecycle separately verified direct-index, KB and MCP permission
+filtering, swapped grants for the same real delegated Search user, and restored
+the original synthetic grants. It did not substitute application-side filtering.
+
+Reproduction:
+`scripts\validate_iq_demo.py --profile <shared|dedicated|user> --key-file <private-full-key> --existing-consumers --include-acl --hosted-mcp`.
+The basic mode also works with the narrower model/MCP-only demo key. It uses
+actual APIM HTTPS endpoints; the pod is used only to obtain a service caller
+token. The user profile instead uses its real encrypted delegated token cache.
+
+### Actual browser and local UI checks
+
+- Both localhost-hosted and actual Azure-hosted companion apps completed normal
+  MSAL Browser PKCE login, then real model/IQ/WorkIQ API calls. The existing
+  signed-in Microsoft browser session was reused without exporting cookies.
+  The expected IQ values/source and WorkIQ profile were checked, not just
+  successful HTTP status or tool discovery.
+- The final browser app cleared its own credentials/results on disconnect and
+  reused the Microsoft session on reconnect. Restricted keys stay only in
+  memory and must be loaded again after navigation/reload.
+- The separate native LiteLLM UI runs in the shipped Linux 1.110.2 container
+  with isolated local PostgreSQL. Readiness, UI HTML, actual password login,
+  intended UI-session registry access, and a real scoped-key WorkIQ request
+  all passed. It is not the Azure managed database or a Kubernetes fallback.
+- The Azure frontend serves static assets only. Public configuration contained
+  only the six expected metadata fields; `/demo/api/...` returned 404.
+  CSP nonces were rendered, and the pod has no service-account token/workload
+  identity or server-side user credentials.
+- CORS allows the explicit localhost origin and APIM's own origin; an untrusted
+  origin received no allow-origin header. This fixed the observed empty-200
+  response when a same-origin POST encountered the original unmatched policy.
+
+### Actual negative checks and regressions
+
+Missing gateway token, invalid key and cross-profile key reuse returned 401.
+The public management route returned 403. Keys without the requested IQ/WorkIQ
+MCP object permission returned 403; the temporary negative-test key was revoked.
+Client `api_base` overrides returned 401 with the specific native
+client-side-credential guard message, before the custom pre-call policy.
+Missing/invalid WorkIQ user proofs returned explicit MCP tool errors after
+initialization; these are not mislabeled as client HTTP 401/403.
+
+- Python suite: **210 passed, 5 skipped, 75 subtests passed**.
+- Separate actual pinned LiteLLM native-schema checks: **4 passed**.
+- Browser protocol tests: **3 passed**; production bundle build passed.
+- Pylance syntax checks passed for the new Python modules; changed Terraform
+  roots validated and formatting/patch-whitespace checks passed.
+
+AKS's eventual provider error identified the missing internal-subscription
+`AllowBringYourOwnPublicIpAddress` feature. Registering/propagating it, performing
+a controlled ARM reconciliation, importing the recovered cluster and applying
+the remaining Terraform resources resolved the initial timeout.
+Native agent deployment additionally needed the compatible azd on child-process
+PATH, current tenant sign-in and the exact AKS API hostname in NO_PROXY.
+The required IQ predeploy hook passed; its checks were not skipped.
+
+The explicitly approved WorkIQ-only **1,000-credit monthly policy** remains
+separate from other Azure charges. Limits: WorkIQ document/mail/Teams grounding,
+multi-user production isolation, hosted conversation continuation, streaming/
+cancellation parity and crash durability are not certified by these tests.
+Historical logging receipts below are not represented as a new logging/F5 audit.
+See the [clean demo guide](../demo/README.md) for user-facing URLs and login/API
+instructions.
+
+## 2026-12-09: capped WorkIQ billing enabled and live profile test passed
+
+Following explicit approval, Microsoft 365 cost management activated a policy
+with **1,000 Copilot credits per month**, **WorkIQ API only**, a dedicated group
+containing only the test user, and the lab Azure subscription as its pay-as-you-go
+billing method. Automatic inclusion of new services was disabled. The portal
+displayed approximately $10 USD at the current rate; the saved limit was verified
+as **1,000 credits** after reloading the configuration and reopening the policy.
+A real `Microsoft.PowerPlatform/accounts` resource appeared in the selected
+subscription's `copilot-credits-rg`; this is not a limit on the lab's other Azure
+resource charges.
+
+The real standalone WorkIQ consumer passed through a native LiteLLM 1.110.2
+gateway using certificate-verified loopback HTTPS and the actual delegated user
+token. Its returned Microsoft 365 display-name answer matched the independently
+read Graph profile. The expected answer was absent from the question; user
+content and tokens were not printed. The initial billing-policy error below was
+therefore resolved, rather than replaced with a successful mock or tool listing.
+
+Scope: this was a **local gateway/operator-key profile test**, not public APIM,
+database-backed consumer-key/object-grant enforcement, document grounding or
+cross-user isolation. The separate incomplete AKS deployment described below
+was not repaired or certified by enabling WorkIQ billing. The spending limit was
+verified as saved configuration, not by deliberately exhausting paid credits.
+See [WorkIQ setup and authentication](workiq.md).
+
+## 2026-12-09: WorkIQ and new-lab attempt (partial, not runtime acceptance)
+
+- Updated local suite: **202 passed, 5 skipped, 75 subtests passed**. The isolated
+  pinned LiteLLM 1.110.2 focused suite passed **24 tests**, including native
+  WorkIQ per-server credential selection. Pylance found no syntax errors in the
+  new login helper or consumer. Terraform validation/format checks passed for
+  the changed roots. Native agent local doctor passed 7 checks with azd 1.39.1;
+  the machine's older azd 1.33.0 failed the extension ProjectService handshake.
+- New network and APIM roots applied. Managed PostgreSQL, private Blob/Key
+  Vault/Search and private Foundry/project/model/registry resources applied.
+  The data/Foundry stages used already-provisioned gateway identities; their
+  CSI/kubelet grants remain deferred until AKS completes. All three images were
+  built and imported by digest into the private registry. Remote FastMCP/hosted
+  builds succeeded despite local Azure CLI Unicode log-display failures.
+- Azure rejected new `gpt-4o-mini` / `2024-07-18` deployments with
+  `ServiceModelDeprecating`. Explicit `model_name`/`model_version` inputs were
+  added without changing existing defaults; Azure accepted the new lab's
+  `gpt-4.1-mini` / `2025-04-14` deployment.
+- **AKS did not deploy successfully.** Terraform reached its create polling
+  deadline while Azure continued reporting `Creating`, 1%, without an operation
+  error detail. State recovery/import returned HTTP 404 `ControlPlaneNotFound`.
+  The provider-suggested `az aks update` reconciliation also failed because the
+  kubelet identity is missing. No existing cluster or user workload was deleted.
+- The new AKS resource is **not tracked in its Terraform state** after that
+  timeout/import failure. Do not blindly rerun create/apply against the
+  still-running Azure operation. First resolve the Azure-side control-plane
+  provisioning failure. Once the cluster is readable, import its actual ARM ID
+  into `azurerm_kubernetes_cluster.aks` using the original AKS variable file/state,
+  review the plan, and finish the pending federation/RBAC resources. Reconcile
+  the deferred data/Foundry identity grants before deploying workloads.
+- A partial private contract was exported with `-AllowPartial`; it explicitly
+  has no completed AKS contract. **No new lab pods, IQ indexing, agent
+  publication or public model/IQ/agent consumer acceptance is claimed.**
+  The lab delegated-user device flow did not complete successfully either.
+  Provisioned Azure resources remain billable while those steps are blocked.
+- Real WorkIQ public-client sign-in succeeded after initializing its resource
+  service principal. A native local LiteLLM gateway returned the actual
+  `workiq-ask` tool/schema. A real call returned `isError: true`:
+  **"The caller tenant does not have a billing policy configured for WorkIQ."**
+  No billing policy was enabled. This is not a successful answer or public
+  APIM/restricted-key acceptance. See the [WorkIQ guide](workiq.md) for credential
+  separation, measured negative checks and the remaining acceptance criteria.
+
+The temporary local WorkIQ gateway was stopped. Terraform states, encrypted
+user caches and protected operator logs remain local; no credentials belong in
+this receipt. The historical successful validations below concern their earlier
+deployments, not this blocked new lab.
+
 ## 2026-12-09: same request across all three log stores
 
 A new real request returned `LOG_WALKTHROUGH_20261209_OK`. Its native LiteLLM

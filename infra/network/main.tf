@@ -136,6 +136,7 @@ output "contract" {
     litellm_private_ip   = "10.250.0.10"
     litellm_private_ips  = { shared = "10.250.0.10", dedicated = "10.250.0.12", user = "10.250.0.13" }
     fastmcp_private_ip   = "10.250.0.11"
+    demo_private_ip      = "10.250.0.14"
     foundry_subnet_cidr  = azurerm_subnet.backend["agents"].address_prefixes[0]
     apim_subnet_cidr     = azurerm_subnet.apim.address_prefixes[0]
   }

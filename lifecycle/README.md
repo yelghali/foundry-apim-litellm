@@ -22,6 +22,13 @@ modify it. If it reports that prerequisite missing, an authorized tenant
 administrator must initialize it before retrying. Do not substitute a customer
 demo app's ID for the Microsoft resource.
 
+For a fresh subscription, register `Microsoft.CognitiveServices` before retrying
+this lookup (`az provider register --namespace Microsoft.CognitiveServices --wait`).
+That registration initialized the genuine Azure AI resource service principal
+in the 2026-12-09 fresh-tenant deployment. The helper still verifies its published
+`https://ai.azure.com` identifier and enabled scope; provider registration does
+not grant the lab's delegated consent.
+
 ```powershell
 New-Item -ItemType Directory -Force .local | Out-Null
 $userObjectId = az ad signed-in-user show --query id -o tsv

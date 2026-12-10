@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="1060" viewBox="0 0 1560 1060" style="max-width:100%;height:auto" role="img" aria-labelledby="title description">
+<title id="title">WorkIQ authentication: native LiteLLM delegated bearer forwarding</title>
+<desc id="description">MSAL obtains separate gateway and WorkIQ user tokens. APIM validates the gateway token, LiteLLM authorizes the consumer key and natively selects x-mcp-workiq-authorization for alias workiq. The hosted WorkIQ service receives that delegated user token as Authorization. No gateway OBO or managed identity is used for WorkIQ.</desc>
+<style>text {font-family:"Segoe UI",Arial,Helvetica,sans-serif;fill:#000000} polyline {stroke-linecap:round;stroke-linejoin:round}</style>
+<defs><marker id="blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse"><path d="M1 1L8 5L1 9" fill="none" stroke="#0078d4" stroke-width="2"/></marker><marker id="green" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse"><path d="M1 1L8 5L1 9" fill="none" stroke="#107c10" stroke-width="2"/></marker></defs>
+<rect width="1560" height="1060" fill="#ffffff"/>
+<text id="heading" x="40" y="65" font-size="32" font-weight="700">WorkIQ: delegated user token, forwarded natively</text>
+<text id="subtitle" x="40" y="103" font-size="17">The client obtains the token. LiteLLM routes its credential to Microsoft's hosted MCP service.</text>
+<g id="takeaway-group"><rect id="takeaway" x="40" y="134" width="1480" height="60" rx="14" fill="#fff4ce" stroke="#f7630c" stroke-width="1.5"/>
+<text id="takeaway-title" x="60" y="168" font-size="21" font-weight="700">Native token forwarding. Custom client sign-in. No gateway OBO or managed-identity substitution.</text>
+</g>
+<g id="entra-group"><rect id="entra" x="40" y="230" width="660" height="120" rx="14" fill="#cfe4fa" stroke="#0078d4" stroke-width="1.5"/>
+<text id="entra-title" x="60" y="264" font-size="21" font-weight="700">Microsoft Entra ID</text>
+<text id="entra-line0" x="60" y="296" font-size="13">MSAL authorization code + PKCE, with consent / MFA as required</text>
+<text id="entra-line1" x="60" y="320" font-size="13">Separate audiences: gateway API and WorkIQ (WorkIQAgent.Ask)</text>
+</g>
+<g id="ownership-group"><rect id="ownership" x="810" y="230" width="710" height="120" rx="14" fill="#dff6dd" stroke="#107c10" stroke-width="1.5"/>
+<text id="ownership-title" x="830" y="264" font-size="21" font-weight="700">What is our code?</text>
+<text id="ownership-line0" x="830" y="296" font-size="13">Our browser uses MSAL, then adds the per-server credential header.</text>
+<text id="ownership-line1" x="830" y="320" font-size="13">Native LiteLLM parses, selects and forwards the supplied WorkIQ bearer.</text>
+</g>
+<polyline id="signin" points="180,360 180,410" fill="none" stroke="#0078d4" stroke-width="2.5" marker-end="url(#blue)" marker-start="url(#blue)"/>
+<text id="signin-label1" x="205" y="379" font-size="13">Sign in / acquire separate access tokens</text>
+<text id="signin-label2" x="205" y="401" font-size="13">Existing Microsoft session can provide SSO</text>
+<g id="browser-group"><rect id="browser" x="40" y="420" width="300" height="190" rx="14" fill="#cfe4fa" stroke="#0078d4" stroke-width="1.5"/>
+<text id="browser-title" x="60" y="454" font-size="21" font-weight="700">Browser / client</text>
+<text id="browser-line0" x="60" y="486" font-size="13">Gets gateway + WorkIQ user tokens</text>
+<text id="browser-line1" x="60" y="510" font-size="13">Loads a restricted LiteLLM key</text>
+<text id="browser-line2" x="60" y="534" font-size="13">Sends request to /workiq/mcp</text>
+<text id="browser-line3" x="60" y="558" font-size="13">MSAL handles renewal or interaction</text>
+</g>
+<g id="apim-group"><rect id="apim" x="450" y="420" width="250" height="190" rx="14" fill="#cfe4fa" stroke="#0078d4" stroke-width="1.5"/>
+<text id="apim-title" x="470" y="454" font-size="21" font-weight="700">API Management</text>
+<text id="apim-line0" x="470" y="486" font-size="13">Validate gateway caller JWT</text>
+<text id="apim-line1" x="470" y="510" font-size="13">Require LiteLLM key header</text>
+<text id="apim-line2" x="470" y="534" font-size="13">Pass the WorkIQ header through</text>
+</g>
+<g id="litellm-group"><rect id="litellm" x="810" y="420" width="300" height="190" rx="14" fill="#dff6dd" stroke="#107c10" stroke-width="1.5"/>
+<text id="litellm-title" x="830" y="454" font-size="21" font-weight="700">LiteLLM gateway</text>
+<text id="litellm-line0" x="830" y="486" font-size="13">Validate key + WorkIQ object grant</text>
+<text id="litellm-line1" x="830" y="510" font-size="13">Resolve registered alias: workiq</text>
+<text id="litellm-line2" x="830" y="534" font-size="13">Native per-server auth handling</text>
+<text id="litellm-line3" x="830" y="558" font-size="13">No WorkIQ login or token exchange</text>
+</g>
+<g id="workiq-group"><rect id="workiq" x="1230" y="420" width="290" height="190" rx="14" fill="#dff6dd" stroke="#107c10" stroke-width="1.5"/>
+<text id="workiq-title" x="1250" y="454" font-size="21" font-weight="700">Microsoft WorkIQ</text>
+<text id="workiq-line0" x="1250" y="486" font-size="13">workiq.svc.cloud.microsoft/mcp</text>
+<text id="workiq-line1" x="1250" y="510" font-size="13">Receives delegated WorkIQ token</text>
+<text id="workiq-line2" x="1250" y="534" font-size="13">Checks user permissions + policy</text>
+<text id="workiq-line3" x="1250" y="558" font-size="13">Billing eligibility also required</text>
+</g>
+<polyline id="incoming" points="350,520 440,520" fill="none" stroke="#0078d4" stroke-width="2.5" marker-end="url(#blue)"/>
+<text id="incoming-label" x="351" y="489" font-size="12" font-weight="700">3 credentials</text>
+<polyline id="passing" points="710,520 800,520" fill="none" stroke="#0078d4" stroke-width="2.5" marker-end="url(#blue)"/>
+<text id="passing-label" x="711" y="489" font-size="12" font-weight="700">Pass through</text>
+<polyline id="upstream" points="1120,520 1220,520" fill="none" stroke="#107c10" stroke-width="2.5" marker-end="url(#green)"/>
+<text id="upstream-label1" x="1121" y="466" font-size="12" font-weight="700">Authorization:</text>
+<text id="upstream-label2" x="1121" y="488" font-size="12">WorkIQ bearer</text>
+<text id="upstream-label3" x="1121" y="552" font-size="12">Same user token</text>
+<g id="credentials-group"><rect id="credentials" x="40" y="660" width="660" height="150" rx="14" fill="#f3f2f1" stroke="#919191" stroke-width="1.5"/>
+<text id="credentials-title" x="60" y="694" font-size="20" font-weight="700">Incoming request: 3 independent credentials</text>
+<text id="credentials-line0" x="60" y="726" font-size="13">Authorization: Bearer &lt;gateway-user-token&gt;</text>
+<text id="credentials-line1" x="60" y="750" font-size="13">x-litellm-api-key: Bearer &lt;restricted-key&gt;</text>
+<text id="credentials-line2" x="60" y="774" font-size="13">x-mcp-workiq-authorization: Bearer &lt;workiq-user-token&gt;</text>
+</g>
+<g id="native-group"><rect id="native" x="810" y="660" width="710" height="150" rx="14" fill="#dff6dd" stroke="#107c10" stroke-width="1.5"/>
+<text id="native-title" x="830" y="694" font-size="20" font-weight="700">Native mapping inside LiteLLM v1.110.2</text>
+<text id="native-line0" x="830" y="726" font-size="13">MCPRequestHandler.get_mcp_server_auth_headers_from_headers parses the header.</text>
+<text id="native-line1" x="830" y="750" font-size="13">_server_auth_header_for selects the credential for alias workiq.</text>
+<text id="native-line2" x="830" y="774" font-size="13">MCPClient._get_auth_headers sets Authorization: Bearer &lt;WorkIQ token&gt;.</text>
+</g>
+<g id="boundary-group"><rect id="boundary" x="40" y="860" width="1480" height="130" rx="14" fill="#fff4ce" stroke="#f7630c" stroke-width="1.5"/>
+<text id="boundary-title" x="60" y="894" font-size="21" font-weight="700">Identity boundary: the Microsoft 365 user, not the gateway managed identity</text>
+<text id="boundary-line0" x="60" y="926" font-size="13">The client acquires / renews the WorkIQ token; LiteLLM forwards it. A LiteLLM key alone cannot grant access to Microsoft 365 data.</text>
+<text id="boundary-line1" x="60" y="950" font-size="13">The demo browser selects the same account for both tokens, but the gateway does not cross-bind their principals. Production isolation needs additional enforcement.</text>
+</g>
+<text id="footer" x="40" y="1030" font-size="14">Registration: fixed hosted URL | alias: workiq | auth_type: bearer_token | allowed_tools: [ask] | allow_all_keys: false</text>
+</svg>

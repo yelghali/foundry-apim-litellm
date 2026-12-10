@@ -36,6 +36,10 @@ def main():
     parser.add_argument("--key-alias", help="Unique LiteLLM key alias; defaults to the output filename stem.")
     parser.add_argument("--include-iq-acl", action="store_true",
                         help="Also grant the separate delegated-document ACL MCP scenario.")
+    parser.add_argument("--include-workiq", action="store_true",
+                        help="Also grant the delegated Microsoft 365 WorkIQ MCP scenario.")
+    parser.add_argument("--models-and-tools-only", action="store_true",
+                        help="Issue a model/MCP demo key without agent models or agent permissions.")
     args = parser.parse_args()
     parsed = urlsplit(args.admin_url)
     if parsed.scheme != "https" or parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path not in {"", "/"}:
@@ -52,30 +56,42 @@ def main():
         session.trust_env = False
         session.mount(args.admin_url, LoopbackTLS(args.certificate))
         session.headers.update(headers)
-        agents_response = session.get(args.admin_url + "/v1/agents", verify=args.certificate, timeout=60)
-        agents_response.raise_for_status()
-        agents = agents_response.json()
-        if isinstance(agents, dict):
-            agents = agents.get("agents", agents.get("data", []))
-        permitted = [a["agent_id"] for a in agents if a.get("agent_name") in {"hosted", "prompt"}]
-        if len(permitted) != 2:
-            raise RuntimeError("Both hosted and prompt agents must be registered before issuing a key")
+        permitted = []
+        if not args.models_and_tools_only:
+            agents_response = session.get(args.admin_url + "/v1/agents", verify=args.certificate, timeout=60)
+            agents_response.raise_for_status()
+            agents = agents_response.json()
+            if isinstance(agents, dict):
+                agents = agents.get("agents", agents.get("data", []))
+            permitted = [a["agent_id"] for a in agents if a.get("agent_name") in {"hosted", "prompt"}]
+            if len(permitted) != 2:
+                raise RuntimeError("Both hosted and prompt agents must be registered before issuing a key")
         mcp_response = session.get(args.admin_url + "/v1/mcp/server", verify=args.certificate, timeout=60)
         mcp_response.raise_for_status()
         servers = mcp_response.json()
         if isinstance(servers, dict):
             servers = servers.get("mcp_servers", servers.get("data", []))
         mcp_ids = []
-        for name in ("blob", "foundry_iq") + (("foundry_iq_acl",) if args.include_iq_acl else ()):
+        names = ("blob", "foundry_iq")
+        if args.include_iq_acl:
+            names += ("foundry_iq_acl",)
+        if args.include_workiq:
+            names += ("workiq",)
+        for name in names:
             matches = [s["server_id"] for s in servers if s.get("server_name", s.get("name")) == name]
             if len(matches) != 1:
                 raise RuntimeError(f"The fixed {name} MCP server must be registered before issuing a key")
             mcp_ids.extend(matches)
-        response = session.post(args.admin_url + "/key/generate", json={
+        body = {
             "key_alias": key_alias,
-            "models": ["enterprise-chat", "hosted-agent-responses", "prompt-agent-responses"],
+            "models": ["enterprise-chat"] if args.models_and_tools_only else [
+                "enterprise-chat", "hosted-agent-responses", "prompt-agent-responses"],
             "object_permission": {"agents": permitted, "mcp_servers": mcp_ids},
-        }, verify=args.certificate, timeout=60)
+        }
+        if args.models_and_tools_only:
+            body["allowed_routes"] = ["/v1/chat/completions", "/chat/completions", "mcp_routes"]
+        response = session.post(args.admin_url + "/key/generate", json=body,
+                                verify=args.certificate, timeout=60)
         response.raise_for_status()
         key = response.json().get("key")
         if not isinstance(key, str) or not key.startswith("sk-"):

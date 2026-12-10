@@ -22,11 +22,22 @@ The separate [ACL route](foundry-iq-acl.md) adds native document permission
 evaluation using a delegated Search user proof while retaining workload
 identity for the gateway's own Search authorization.
 
+The separate [WorkIQ route](workiq.md) registers the hosted Microsoft 365 MCP
+endpoint with no stored user credential. Its keys require an explicit WorkIQ
+grant and requests supply a separate delegated user bearer. Allow public HTTPS
+egress from the gateway to `workiq.svc.cloud.microsoft`; unlike Search/Blob,
+this endpoint is not a private service deployed by this lab.
+
 Every namespace has ServiceAccounts `litellm`, `fastmcp`, `blob-seed`. Federate
 each exact `system:serviceaccount:<namespace>:<name>` with its intended Azure identity;
 do not reuse the reader identity for the seed writer. A dedicated profile needs
 its own gateway identity, database, admin key, ILB IP and consumer keys.
 The three profiles may coexist. No default namespace is assumed.
+The optional [browser companion](../demo/README.md) runs separately in
+`gateway-demo` using [static-only manifests](../platform/demo). It has no
+workload identity, service-account token, user-token cache or AI proxy. Its
+configuration is public client/tenant/gateway metadata only; the user loads a
+restricted key into browser memory.
 The demonstration infrastructure uses one migration administrator across those
 separate databases; it does **not** isolate database privileges between profiles.
 Production requires separate migration/runtime roles and per-profile grants.
@@ -177,6 +188,10 @@ Remove-Item -Recurse -Force $context
 
 The whitelist build context intentionally excludes `.local` Terraform state,
 credentials and TLS keys; never upload the entire live checkout as ACR context.
+On Windows, Azure CLI can fail while displaying Unicode package-install logs
+even though the remote build continues. Check `az acr task list-runs` and the
+actual image digest before retrying. `--no-logs` avoids streaming those logs,
+but a successfully queued run alone is not proof the image finished building.
 Import requires the operator's ACR import permissions, source pull permission, and
 trusted services enabled on the private runtime registry. Inspect each native
 command's exit code; an unsuccessful build/import is not a deployable image.
@@ -358,6 +373,68 @@ The component's private HTTP8000 transport matches the tested FastMCP server;
 if a caller requires HTTPS, provide a separately designed trusted TLS endpoint
 before enabling that caller, rather than silently relaxing client TLS.
 
+## MCP authentication flows
+
+The gateway caller token and the LiteLLM virtual key are separate from backend
+MCP authentication. APIM validates the former; LiteLLM checks the latter's route
+and MCP object grants. Neither automatically grants access to the backend's
+data. The table below describes the **deployed configuration**, not every
+authentication feature available in LiteLLM.
+
+| Backend / profile | Identity and token received by MCP | Who obtains the backend token? | Native versus custom integration | Data permission boundary |
+|---|---|---|---|---|
+| FastMCP Blob: shared / dedicated | Gateway managed identity; app-only token for our MCP app | Azure Identity exchanges the pod's federated service-account assertion for an MCP-audience token | **Custom workload-token hook** attaches and renews the bearer; standard Azure Identity performs OAuth. FastMCP uses our `TokenVerifier` policy. | FastMCP admits the configured gateway client/principal. Blob reads use FastMCP's separate reader identity. |
+| FastMCP Blob: delegated-user | User identity; **new** delegated token for our MCP app with `tools.read` | LiteLLM submits the incoming gateway user assertion and its configured confidential-client credential to Entra OBO | **Native LiteLLM** `oauth2_token_exchange` + `entra_obo`; no custom MCP OBO implementation. FastMCP still uses our verifier policy. | User/client/scope admission at FastMCP. Blob reads still use the server's reader identity, not user Storage permissions. |
+| [Foundry IQ](foundry-iq.md): all profiles | Gateway managed identity; app-only Search token | Azure Identity via AKS Workload Identity; scope `https://search.azure.com/.default` | **Same custom workload-token hook** as service FastMCP, bound to the exact private KB URL; native LiteLLM MCP proxy and native Search KB | Search operation RBAC and the KB's configured corpus; not per-user document ACL enforcement. |
+| [Foundry IQ ACL](foundry-iq-acl.md) | Gateway Search token **plus** delegated Search user proof in `x-ms-query-source-authorization` | Gateway gets its workload token; client separately gets the user proof | Custom workload attachment and proof admission; **native Search** document permission filtering. No gateway OBO exchange. | Search service-operation authorization and native document ACLs are distinct checks. |
+| [WorkIQ](workiq.md): all profiles | Client-supplied delegated WorkIQ user token | Client MSAL authorization-code + PKCE; client handles renewal | **Native LiteLLM per-server bearer forwarding**, selected by `x-mcp-workiq-authorization` and alias `workiq`. Custom client login/header code, not a custom gateway forwarding hook. | WorkIQ user permissions, tenant policy and billing eligibility; gateway does not globally cross-bind the gateway and WorkIQ token principals. |
+
+### FastMCP: service identity versus OBO
+
+![FastMCP authentication: custom workload-token attachment versus native Entra OBO, with a separate Blob reader identity](images/fastmcp-auth.svg)
+
+[Open diagram](images/fastmcp-auth.svg) |
+[Editable Excalidraw source](images/fastmcp-auth.excalidraw)
+
+**OBO stops at FastMCP in this sample.** Both server modes open Blob Storage
+with the server's own `credential()` in
+[the lifespan handler](../extensions/fastmcp_server.py). Seeing the user's
+identity in `whoami` does not mean Blob reads run as that user.
+
+### Why is custom authentication code needed in some paths?
+
+There are two different pieces of custom code:
+
+1. **Gateway-side workload-token attachment.** The pinned LiteLLM v1.110.2
+   bearer-forwarding path attaches an already supplied token; it does not
+   acquire this lab's AKS federated managed-identity token for our MCP audience.
+   The [workload hook](../extensions/mcp_workload.py) connects Azure Identity's
+   `WorkloadIdentityCredential` to the native MCP client's instance-scoped
+   `resolved_auth`. It provides expiry-aware acquisition/renewal, an exact
+   destination check and a redirect guard, without a shared static bearer or
+   client secret. **Foundry IQ needs this hook too**, for Search-audience tokens.
+   This is a gap in the integration used by this pinned lab, not a claim that
+   LiteLLM lacks OAuth or client-credentials support in general.
+2. **FastMCP resource-server validation.** Our API needs an explicit policy:
+   which Entra tenant, audience, clients/principals and delegated scope are
+   accepted. [The FastMCP verifier](../extensions/fastmcp_server.py) uses
+   FastMCP's standard `TokenVerifier` interface and
+   [our shared signed-JWT verifier](../extensions/identity.py). This policy is
+   custom because **we own this API**; it is not an OBO exchange implementation.
+   Microsoft operates the equivalent receiving-service authentication for
+   WorkIQ and Search.
+
+WorkIQ does not need the workload hook because the client has already acquired
+the correctly targeted user token. LiteLLM's native server-specific credential
+mapping is enough to forward it. Delegated FastMCP does not need a custom MCP
+exchange because LiteLLM already implements the configured Entra OBO flow;
+the workload hook deliberately leaves that Blob route alone.
+
+Network placement is separate: running FastMCP privately on AKS is not itself
+the reason for custom OAuth code. Tokens must have the receiving API's audience
+regardless of whether the endpoint is private or public. Forwarding a
+gateway-audience JWT directly to FastMCP is not a substitute for OBO.
+
 ## Native versus custom code
 
 Native: Kubernetes/Kustomize, managed DB migrations and virtual-key persistence,
@@ -370,7 +447,7 @@ Custom (packaged in `images/Dockerfile.litellm`, visible startup-hook env in YAM
 |---|---|---|---|
 | `request_policy.py` | `litellm_settings.callbacks: [request_policy.policy]` in the LiteLLM config | `RegisteredBackendPolicy.async_pre_call_hook`; importing its singleton wraps `litellm.proxy.litellm_pre_call_utils.add_litellm_data_to_request` and its already-imported `common_request_processing` alias | Capture the original body/bearer in nonlogged `secret_fields`; reject caller destination/credential overrides after native key auth; invoke Responses authentication for fixed agent aliases. |
 | `request_policy.py` | `LITELLM_WORKER_STARTUP_HOOKS` includes `request_policy:install_mcp_env_resolution` | `global_mcp_server_manager.load_servers_from_config` | Expand only administrator-configured MCP URL/client/secret environment references missing from the pinned loader; leave native delegated MCP exchange intact. |
-| `mcp_workload.py` | Service profiles' `LITELLM_WORKER_STARTUP_HOOKS` includes `mcp_workload:install`; delegated overlay explicitly omits it | `litellm.mcp_client.client.MCPClient.__init__`, supplying instance-scoped `resolved_auth` | **Custom**, not native MCP workload auth: attach a workload token only to the exact namespace-local MCP URL. |
+| `mcp_workload.py` | `LITELLM_WORKER_STARTUP_HOOKS` includes `mcp_workload:install` in all profiles; the hook skips Blob workload auth in delegated-user mode | `litellm.mcp_client.client.MCPClient.__init__`, supplying instance-scoped `resolved_auth` | **Custom** workload-token attachment to exact configured Search KB URLs in all profiles, plus the exact namespace-local FastMCP URL in service profiles. Native Blob MCP OBO is preserved. |
 | `foundry_a2a.py` | `LITELLM_WORKER_STARTUP_HOOKS` includes `foundry_a2a:install`; target envs `FOUNDRY_HOSTED_A2A_URL` / `FOUNDRY_PROMPT_A2A_URL` | `litellm.proxy.agent_endpoints.a2a_endpoints._forward_jsonrpc`; delegated mode also wraps `_resolve_backend_auth` for `litellm_params.foundry_user_obo: true` | Correct `tasks/get` to Foundry `GetTask` only for configured targets; custom delegated A2A OBO without workload fallback. Service A2A authentication remains native OIDC. |
 | `agent_responses.py` | `LITELLM_WORKER_STARTUP_HOOKS` includes `agent_responses:install`; `request_policy.policy` calls `authenticate` for the two fixed aliases | `litellm.llms.openai.responses.transformation.OpenAIResponsesAPIConfig.get_complete_url`; native pre-call callback data | Pin published endpoint API version and backend token/destination; custom delegated Responses OBO when selected. |
 | `identity.py` | Imported by workload/Responses/OBO hooks and FastMCP; `IDENTITY_MODE`, `TENANT_ID`, `MCP_*`, `OBO_*` settings | No LiteLLM patch; Azure Identity and signed Entra JWT verification | Enforce tenant, issuer, audience, allowed client/principal and delegated scopes; select workload credentials explicitly. |
@@ -379,8 +456,9 @@ Custom (packaged in `images/Dockerfile.litellm`, visible startup-hook env in YAM
 | `fastmcp_server.py` | FastMCP image `CMD ["python", "fastmcp_server.py"]`; `MCP_AUTH_MODE`, `MCP_*`, Blob settings | No LiteLLM patch; FastMCP `TokenVerifier` and server lifespan | Expose authenticated read-only Blob tools using the independent reader workload identity. |
 | `blob_seed.py` | Kubernetes Job `blob-seed`, `command: [python, /app/extensions/blob_seed.py]`, ServiceAccount `blob-seed` | No LiteLLM patch | Seed one verification blob using a separate writer workload identity. |
 
-The startup-hook environment is in `platform/base/workloads.yaml`; the delegated
-overlay replaces its value to remove service MCP authentication. LiteLLM config
+The startup-hook environment is in `platform/base/workloads.yaml`; the hook's
+delegated-user branch preserves Search workload auth but skips service-identity
+attachment for Blob MCP, leaving its native OBO configuration intact. LiteLLM config
 callbacks are in the base/delegated config and preserved by the canonical
 registration components. Agent-target hooks are inert until actual endpoints
 are configured; none provisions agents.
