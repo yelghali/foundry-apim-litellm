@@ -9,9 +9,9 @@ def pinned_runtime():
     try:
         installed = version("litellm")
     except PackageNotFoundError:
-        pytest.skip("The native gateway schema check requires LiteLLM v1.110.2")
-    if installed != "1.110.2":
-        pytest.skip(f"Native schema check requires v1.110.2, not {installed}")
+        pytest.skip("The native gateway schema check requires LiteLLM v1.108.27")
+    if installed != "1.108.27":
+        pytest.skip(f"Native schema check requires v1.108.27, not {installed}")
 
 
 def test_native_key_generation_schema_supports_explicit_route_and_object_grants():
@@ -62,7 +62,7 @@ def test_native_mcp_model_accepts_flat_entra_obo_configuration():
 
 def test_native_iq_registry_key_and_stable_identifier_are_valid():
     pinned_runtime()
-    from litellm.proxy.mcp_server.mcp_server_manager import (
+    from litellm.proxy._experimental.mcp_server.mcp_server_manager import (
         _pinned_config_server_id,
         _validate_config_server_names,
     )
@@ -80,9 +80,9 @@ def test_native_workiq_credential_is_selected_per_server_not_from_gateway_author
     import yaml
     from starlette.datastructures import Headers
 
-    from litellm.mcp_client.client import MCPClient
-    from litellm.proxy.mcp_server.auth.user_api_key_auth_mcp import MCPRequestHandler
-    from litellm.proxy.mcp_server.mcp_server_manager import _server_auth_header_for
+    from litellm.experimental_mcp_client.client import MCPClient
+    from litellm.proxy._experimental.mcp_server.auth.user_api_key_auth_mcp import MCPRequestHandler
+    from litellm.proxy._experimental.mcp_server.mcp_server_manager import _server_auth_header_for
     from litellm.types.mcp_server.mcp_server_manager import MCPServer
 
     root = Path(__file__).parents[1]
@@ -109,3 +109,54 @@ def test_native_workiq_credential_is_selected_per_server_not_from_gateway_author
         assert server.authentication_token is None
     blob = MCPServer(server_id="blob", name="blob", alias="blob", transport="http")
     assert _server_auth_header_for(blob, scoped, None) is None
+
+
+def test_native_extension_hooks_install_on_the_pinned_runtime(monkeypatch):
+    pinned_runtime()
+    import importlib.util
+    import inspect
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    root = Path(__file__).parents[1] / "extensions"
+
+    def load(name):
+        spec = importlib.util.spec_from_file_location(f"native_compat_{name}", root / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    from litellm.experimental_mcp_client.client import MCPClient
+    from litellm.proxy._experimental.mcp_server.auth.user_api_key_auth_mcp import MCPRequestHandler
+    from litellm.proxy.agent_endpoints import a2a_endpoints
+    from litellm.llms.openai.responses.transformation import OpenAIResponsesAPIConfig
+
+    monkeypatch.setattr(MCPClient, "__init__", MCPClient.__init__)
+    monkeypatch.setattr(MCPRequestHandler, "process_mcp_request",
+                        staticmethod(MCPRequestHandler.process_mcp_request))
+    monkeypatch.setattr(a2a_endpoints, "_forward_jsonrpc", a2a_endpoints._forward_jsonrpc)
+    monkeypatch.setattr(a2a_endpoints, "_resolve_backend_auth", a2a_endpoints._resolve_backend_auth)
+    monkeypatch.setattr(a2a_endpoints, "invoke_agent_a2a", a2a_endpoints.invoke_agent_a2a)
+    monkeypatch.setattr(OpenAIResponsesAPIConfig, "get_complete_url",
+                        OpenAIResponsesAPIConfig.get_complete_url)
+    monkeypatch.setenv("AUTHENTICATION_SCENARIO", "delegated-user")
+    monkeypatch.setenv("FOUNDRY_IQ_MCP_URL",
+                       "https://demo.search.windows.net/knowledgebases/demo/mcp?api-version=2025-11-01-preview")
+    for name in ("OBO_TENANT_ID", "OBO_CLIENT_ID", "OBO_CLIENT_SECRET",
+                 "OBO_TOKEN_AUDIENCE", "OBO_ALLOWED_CLIENT_IDS", "OBO_ALLOWED_PRINCIPAL_IDS",
+                 "TENANT_ID"):
+        monkeypatch.setenv(name, "test-only")
+    monkeypatch.delenv("FOUNDRY_IQ_ACL_MCP_URL", raising=False)
+    workload = load("mcp_workload")
+    monkeypatch.setattr(workload, "WorkloadIdentityCredential", lambda: SimpleNamespace(close=lambda: None))
+    workload.install()
+    target = __import__("os").environ["FOUNDRY_IQ_MCP_URL"]
+    client = MCPClient(server_url=target, transport_type="http")
+    assert isinstance(client._resolved_auth, workload.WorkloadAuth)
+    load("iq_acl_auth").install_admission()
+    assert getattr(MCPRequestHandler.process_mcp_request, "_iq_acl_admission", False)
+    load("agent_responses").install()
+    load("foundry_a2a").install()
+    assert list(inspect.signature(a2a_endpoints._resolve_backend_auth).parameters) == [
+        "litellm_params", "custom_llm_provider",
+    ]

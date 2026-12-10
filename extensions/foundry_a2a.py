@@ -5,9 +5,13 @@ custom integration. Both paths call Foundry directly, without a sidecar.
 """
 
 import os
+import sys
+from contextvars import ContextVar
 from functools import wraps
 
 import httpx
+
+_authorization = ContextVar("foundry_a2a_authorization", default=None)
 
 
 def install():
@@ -24,7 +28,7 @@ def install():
 
     @wraps(original)
     async def forward(agent_url, body, extra_headers=None):
-        # v1.110.2 normalizes incoming GetTask to the legacy wire method.
+        # v1.108.27 normalizes incoming GetTask to the legacy wire method.
         # Correct only configured Foundry targets; all other agents are untouched.
         if agent_url.rstrip("/") in targets and body.get("method") == "tasks/get":
             body = {**body, "method": "GetTask"}
@@ -46,19 +50,36 @@ def install():
     exchange = OnBehalfOf(None)
     resolve = a2a_endpoints._resolve_backend_auth
 
+    # This pinned native resolver precedes header merging and receives no request.
+    # Bind the original caller only for the lifetime of the native A2A route.
+    invoke = a2a_endpoints.invoke_agent_a2a
+
+    @wraps(invoke)
+    async def invoke_with_authorization(agent_id, request, *args, **kwargs):
+        context = _authorization.set(request.headers.get("authorization"))
+        try:
+            return await invoke(agent_id, request, *args, **kwargs)
+        finally:
+            _authorization.reset(context)
+
+    proxy = sys.modules.get("litellm.proxy.proxy_server")
+    app = getattr(proxy, "app", None)
+    routes = [*a2a_endpoints.router.routes, *getattr(app, "routes", [])]
+    for route in routes:
+        if getattr(route, "endpoint", None) is invoke:
+            route.endpoint = invoke_with_authorization
+            route.dependant.call = invoke_with_authorization
+    a2a_endpoints.invoke_agent_a2a = invoke_with_authorization
+
     @wraps(resolve)
-    async def resolve_auth(litellm_params, custom_llm_provider, agent_extra_headers=None):
+    async def resolve_auth(litellm_params, custom_llm_provider):
         if not litellm_params.get("foundry_user_obo"):
-            return await resolve(litellm_params, custom_llm_provider, agent_extra_headers)
+            return await resolve(litellm_params, custom_llm_provider)
         if custom_llm_provider:
             raise HTTPException(500, "Foundry OBO requires a plain A2A agent")
-        authorization = next(
-            (value for name, value in (agent_extra_headers or {}).items() if name.lower() == "authorization"),
-            None,
-        )
         async with httpx.AsyncClient(timeout=120, trust_env=False) as client:
             token = await exchange.get_token(
-                authorization, "https://ai.azure.com/.default", client=client,
+                _authorization.get(), "https://ai.azure.com/.default", client=client,
             )
         # Native discovery and invocation both receive the exchanged bearer.
         # Nothing is persisted to the registry and there is no workload fallback.

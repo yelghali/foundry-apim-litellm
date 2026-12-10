@@ -77,9 +77,9 @@ class WorkloadAuth(httpx2.Auth):
 
 
 def install():
-    if version("litellm") != "1.110.2":
-        raise RuntimeError("MCP workload integration requires validated LiteLLM 1.110.2")
-    from litellm.mcp_client.client import MCPClient
+    if version("litellm") != "1.108.27":
+        raise RuntimeError("MCP workload integration requires validated LiteLLM 1.108.27")
+    from litellm.experimental_mcp_client.client import MCPClient
 
     original = MCPClient.__init__
     if getattr(original, "_scenario_workload_auth", False):

@@ -9,6 +9,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from functools import wraps
+from importlib.metadata import version
 
 from litellm.integrations.custom_logger import CustomLogger
 
@@ -53,12 +54,14 @@ def filters(value, depth=0):
         return None
     if isinstance(value, dict):
         allowed = {"hate", "sexual", "violence", "self_harm", "jailbreak", "profanity",
-                   "protected_material_code", "protected_material_text", "custom_blocklists",
+                   "protected_material_code", "protected_material_text", "custom_blocklists", "indirect_attack",
+                   "details", "matched_blocklists",
                    "filtered", "detected", "severity", "blocked", "content_filter_results",
                    "prompt_filter_results", "prompt_index", "content_filter_result"}
         result = {k: filters(v, depth + 1) for k, v in value.items() if k in allowed}
-        if "id" in value:
-            result["id"] = identifier(value["id"])
+        for key in ("id", "blocklist_id", "blocklist_item_id"):
+            if key in value:
+                result[key] = identifier(value[key])
         return result
     if isinstance(value, list):
         return [filters(v, depth + 1) for v in value[:16]]
@@ -153,6 +156,52 @@ def outcome(state):
     return "error" if error else "success"
 
 
+def ensure_correlation(state):
+    if not state.get("correlation_id"):
+        state["correlation_id"] = str(uuid.uuid4())
+        state["correlation_source"] = "gateway_early_failure"
+    return state["correlation_id"]
+
+
+def configured_policy(state):
+    """A deployment configuration annotation, not a provider-observed policy name."""
+    state.pop("azure_content_filter_policy", None)
+    try:
+        policies = json.loads(os.environ.get("AUDIT_AZURE_POLICIES", "{}"))
+    except (ValueError, TypeError):
+        return
+    deployments = policies.get(state.get("endpoint_host"), {}) if isinstance(policies, dict) else {}
+    name = identifier(deployments.get(state.get("deployment"))) if isinstance(deployments, dict) else None
+    if state.get("provider") == "azure" and name:
+        state["azure_content_filter_policy"] = {
+            "configured_policy_name": name, "source": "deployment_config"}
+
+
+def persist(state):
+    """Refresh only our allowlisted namespace in native SpendLogs metadata."""
+    status = state.get("provider_status_code")
+    if status is not None:
+        state["provider_outcome"] = (
+            "prompt_blocked" if status >= 400 and (
+                state.get("error", {}).get("code") == "content_filter" or
+                state.get("error", {}).get("innererror_code") == "ResponsibleAIPolicyViolation")
+            else "error" if status >= 400
+            else "completion_filtered" if (
+                state["content_filter"].get("finish_reason") == "content_filter" or
+                has_filtered(state["content_filter"].get("completion")))
+            else "success")
+    target = state.get("_native_metadata")
+    if target is not None:
+        target.clear()
+        target.update({k: state[k] for k in (
+            "correlation_id", "correlation_source", "litellm_call_id", "client_request_id",
+            "caller", "model", "deployment", "endpoint_host", "provider", "backend_request_id",
+            "backend_request_ids", "backend_request_ids_truncated", "content_filter",
+            "azure_content_filter_policy", "error", "usage", "provider_status_code",
+            "provider_outcome"
+        ) if k in state})
+
+
 class AuditMiddleware:
     def __init__(self, app):
         self.app = app
@@ -163,10 +212,14 @@ class AuditMiddleware:
         started = time.monotonic()
         clients = [v.decode("latin-1") for k, v in scope.get("headers", [])
                    if k.lower() == b"x-ms-client-request-id"]
+        # Let native LiteLLM allocate the ID; client-selected IDs can collapse logs.
+        scope = {**scope, "headers": [(k, v) for k, v in scope.get("headers", [])
+                                     if k.lower() != b"x-litellm-call-id"]}
         state = dict(schema="gateway.audit.v1", timestamp=datetime.now(timezone.utc).isoformat(),
-                     gateway_request_id=str(uuid.uuid4()),
+                     correlation_id=None, correlation_source=None,
                      client_request_id=correlation_id(clients[0]) if len(clients) == 1 else None,
                      litellm_call_id=None, backend_request_id=None, backend_request_ids=[],
+                     backend_request_ids_truncated=False,
                      route=scope["path"], model=None, deployment=None, provider=None,
                      status_code=500, outcome="error", caller={}, content_filter={}, usage={},
                      capture_content=os.environ.get("AUDIT_LOG_CONTENT", "").lower() == "true",
@@ -180,7 +233,7 @@ class AuditMiddleware:
                 state["status_code"] = message["status"]
                 headers = [(k, v) for k, v in message.get("headers", [])
                            if k.lower() != b"x-gateway-request-id"]
-                headers.append((b"x-gateway-request-id", state["gateway_request_id"].encode()))
+                headers.append((b"x-gateway-request-id", ensure_correlation(state).encode()))
                 message = {**message, "headers": headers}
             elif message["type"] == "http.response.body":
                 # Observe serialized SSE too: this covers chat and Responses streams,
@@ -210,6 +263,8 @@ class AuditMiddleware:
         finally:
             state["latency_ms"] = round((time.monotonic() - started) * 1000, 3)
             state["outcome"] = outcome(state)
+            ensure_correlation(state)
+            state.pop("_native_metadata", None)
             emit(state)
             CURRENT.reset(token)
 
@@ -223,7 +278,27 @@ class AuditLogger(CustomLogger):
                                                 ("team_id", "team_id"))}
             state["model"] = identifier(data.get("model"))
             state["stream"] = bool(data.get("stream"))
-            state["litellm_call_id"] = correlation_id(data.get("litellm_call_id"))
+            state["litellm_call_id"] = identifier(data.get("litellm_call_id"))
+            if state["litellm_call_id"]:
+                state["correlation_id"] = state["litellm_call_id"]
+                state["correlation_source"] = "litellm_call_id"
+            # Responses reserves `metadata` for the upstream API; native logging
+            # uses `litellm_metadata` instead (also takes precedence for chat).
+            metadata_key = "litellm_metadata" if (
+                "responses" in call_type or state.get("route", "").endswith("/responses")
+                or "litellm_metadata" in data) else "metadata"
+            metadata = data.get(metadata_key)
+            if not isinstance(metadata, dict):
+                metadata = data[metadata_key] = {}
+            # Never merge a caller's forged record into the server-owned namespace.
+            native_metadata = metadata.get("spend_logs_metadata")
+            if not isinstance(native_metadata, dict):
+                native_metadata = {}
+            native_metadata["gateway_audit"] = {}
+            metadata["spend_logs_metadata"] = native_metadata
+            metadata.pop("gateway_audit", None)
+            state["_native_metadata"] = native_metadata["gateway_audit"]
+            persist(state)
             if state["capture_content"]:
                 prompts = []
                 if isinstance(data.get("instructions"), str):
@@ -250,6 +325,7 @@ class AuditLogger(CustomLogger):
         state = CURRENT.get()
         if state is not None and not data.get("stream"):
             observe(state, response)
+            persist(state)
         return response
 
 
@@ -261,6 +337,8 @@ def install():
     import httpx
     from litellm.proxy.proxy_server import app
 
+    if version("litellm") != "1.108.27":
+        raise RuntimeError("Gateway audit requires LiteLLM 1.108.27")
     if getattr(app.state, "gateway_audit_installed", False):
         return
     if app.middleware_stack is None:
@@ -275,23 +353,28 @@ def install():
         state = CURRENT.get()
         provider_call = state is not None and request.url.path.rstrip("/").endswith(
             ("/chat/completions", "/responses"))
-        if provider_call:
-            request.headers["x-ms-client-request-id"] = state["gateway_request_id"]
+        if provider_call and state.get("litellm_call_id"):
+            request.headers["x-ms-client-request-id"] = state["litellm_call_id"]
         response = await original(self, request, *args, **kwargs)
         if provider_call:
             ids = {k: identifier(response.headers.get(k)) for k in IDS}
             ids = {k: v for k, v in ids.items() if v}
             if len(state["backend_request_ids"]) < 16:
                 state["backend_request_ids"].append(ids)
+            else:
+                state["backend_request_ids_truncated"] = True
             state["backend_request_id"] = next(iter(ids.values()), None)
             state["deployment"] = identifier(request.url.path.split("/deployments/")[-1].split("/")[0]) if "/deployments/" in request.url.path else None
             azure = "/deployments/" in request.url.path or request.url.host.endswith((".openai.azure.com", ".services.ai.azure.com"))
             state["provider"] = "azure" if azure else "openai-compatible"
+            state["endpoint_host"] = identifier(request.url.host)
+            state["provider_status_code"] = response.status_code
             if state["deployment"] is None:
                 try:
                     state["deployment"] = identifier(json.loads(request.content).get("model"))
                 except (ValueError, TypeError, httpx.RequestNotRead):
                     pass
+            configured_policy(state)
             if kwargs.get("stream") and response.status_code < 400:
                 original_bytes = response.aiter_bytes
 
@@ -313,6 +396,7 @@ def install():
                                     pass
                                 finally:
                                     state["capture_content"] = capture
+                                persist(state)
                         yield chunk
 
                 response.aiter_bytes = observed_bytes
@@ -334,6 +418,7 @@ def install():
                     pass
                 finally:
                     state["capture_content"] = capture
+            persist(state)
         return response
 
     httpx.AsyncClient.send = audited_transport

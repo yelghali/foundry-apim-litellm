@@ -1,5 +1,14 @@
 # Fresh-checkout Azure validation
 
+## 2026-12-10: isolated LiteLLM 1.108.27 correlation passed
+
+The [single correlation README / MOAW source](../scenarios/log-correlation/README.md)
+contains the configuration and measured results: 46 focused final-image tests,
+nine real native API records (6 success, 2 blocked, 1 filtered), two authenticated
+keys, actual filter reasons and configured policy. All nine records survived
+key revocation and a source-based pod replacement. Existing gateway profiles
+were not rolled back or migrated.
+
 ## 2026-12-09: recovered deployment and clean browser/API demo passed
 
 This follow-up supersedes the earlier blocked deployment attempts below.
@@ -182,7 +191,8 @@ Only the isolated `logging-walkthrough` Deployment enabled native metadata
 persistence. The normal profiles were unchanged; content stayed disabled.
 The test workload/ConfigMap and tunnel were removed afterward, while the
 database/collected evidence remain subject to retention.
-See [instance names, exact queries and actual responses](logging-walkthrough.md).
+The current [single correlation README](../scenarios/log-correlation/README.md)
+supersedes that older walkthrough with versioned API-first logging.
 
 ## 2026-12-04: customer inference logging and correlation
 

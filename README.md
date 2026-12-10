@@ -232,22 +232,13 @@ it does not make custom Python a native product feature.
 
 ## Logging and customer request correlation
 
-Start with the [main logging article](docs/litellm-foundry-correlation.md):
-native/custom logs, IDs, guardrail outcomes and Foundry/LiteLLM/match queries.
-Then follow the [two walkthroughs: AKS or on-premises](docs/logging-walkthrough.md)
-for setup, access and the native log API with actual test results.
-
-The [logging guide](docs/logging.md) covers inference correlation between
-LiteLLM and Azure Foundry: authenticated consumer attribution, gateway and
-upstream request IDs, failures, prompt blocks, and filtered HTTP 200 responses.
-Normal events are metadata-only; prompt/response capture is an explicit,
-sensitive-data opt-in. The design does not require customer-owned APIM and
-does not pretend a shared Foundry credential identifies each developer.
-
-The [logging consumer](examples/inference_logging.py) produces credential-free request-ID
-receipts for real success/filter/stream tests. Isolated harmless Azure
-blocklist fixtures exercise filtering without altering the ordinary model
-deployment. See the guide for Azure collection, queries and validated limits.
+Follow the single [log correlation scenario README](scenarios/log-correlation/README.md):
+LiteLLM **1.108.27**, one virtual key per developer, native call ID, Azure
+filter reasons and configured policy. Query requests and counts through the
+LiteLLM API; KQL is a fallback. No client custom headers or prompt logging
+are required. The README includes configuration, queries, tests and limits.
+The same README is the [30-minute MOAW correlation lab](https://aka.ms/ws?src=gh:yelghali/foundry-apim-litellm/main/scenarios/log-correlation/README.md);
+there is no separate, divergent lab copy.
 
 ## Safety and limitations
 

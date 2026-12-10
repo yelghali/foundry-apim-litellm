@@ -18,7 +18,10 @@ def runtime(monkeypatch):
     spec = importlib.util.spec_from_file_location("foundry_direct_test", module_path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    endpoints = SimpleNamespace(_forward_jsonrpc=AsyncMock(), _resolve_backend_auth=AsyncMock())
+    endpoints = SimpleNamespace(
+        _forward_jsonrpc=AsyncMock(), _resolve_backend_auth=AsyncMock(),
+        invoke_agent_a2a=AsyncMock(), router=SimpleNamespace(routes=[]),
+    )
     endpoints._forward_jsonrpc._foundry_direct = False
     monkeypatch.setitem(sys.modules, "litellm.proxy.agent_endpoints", SimpleNamespace(a2a_endpoints=endpoints))
     monkeypatch.setenv("FOUNDRY_A2A_URL", TARGET)
@@ -59,11 +62,21 @@ def test_direct_user_obo_supplies_exchanged_token_without_registry_mutation_or_f
         SimpleNamespace(AgentBackendAuth=SimpleNamespace),
     )
     original = endpoints._resolve_backend_auth
-    module.install()
     params = {"agent_card_path": "agentCard/v1.0", "foundry_user_obo": True}
-    result = asyncio.run(endpoints._resolve_backend_auth(
-        params, None, {"authorization": "Bearer gateway-user"},
-    ))
+    async def invoke(agent_id, request):
+        return await endpoints._resolve_backend_auth(params, None)
+
+    endpoints.invoke_agent_a2a = invoke
+    # Install against both the router and an already-included application route.
+    route = SimpleNamespace(endpoint=invoke, dependant=SimpleNamespace(call=invoke))
+    app_route = SimpleNamespace(endpoint=invoke, dependant=SimpleNamespace(call=invoke))
+    endpoints.router.routes.append(route)
+    monkeypatch.setitem(sys.modules, "litellm.proxy.proxy_server",
+                        SimpleNamespace(app=SimpleNamespace(routes=[app_route])))
+    module.install()
+    request = SimpleNamespace(headers={"authorization": "Bearer gateway-user"})
+    result = asyncio.run(app_route.dependant.call("agent-id", request))
+    assert module._authorization.get() is None
     args = exchange.get_token.await_args
     assert args.args == ("Bearer gateway-user", "https://ai.azure.com/.default")
     assert "client" in args.kwargs
@@ -73,6 +86,13 @@ def test_direct_user_obo_supplies_exchanged_token_without_registry_mutation_or_f
     original.assert_not_awaited()
     exchange.get_token.side_effect = HTTPException(401, "A delegated user bearer is required")
     with pytest.raises(HTTPException) as error:
-        asyncio.run(endpoints._resolve_backend_auth(params, None))
+        asyncio.run(app_route.dependant.call("agent-id", request))
     assert error.value.status_code == 401
+    assert module._authorization.get() is None
+    exchange.get_token.side_effect = None
+    asyncio.run(app_route.dependant.call(
+        "agent-id", SimpleNamespace(headers={"authorization": "Bearer another-user"}),
+    ))
+    assert exchange.get_token.await_args.args[0] == "Bearer another-user"
+    assert module._authorization.get() is None
     original.assert_not_awaited()

@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: correlation-10827
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: correlation-10827}
+  template:
+    metadata:
+      labels:
+        app: correlation-10827
+        azure.workload.identity/use: "true"
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: litellm
+      containers:
+        - name: litellm
+          image: gateway-image
+          ports:
+            - {name: https, containerPort: 4000}
+          envFrom:
+            - configMapRef: {name: gateway-settings}
+            - secretRef: {name: correlation-10827-auth}
+          env:
+            - name: LITELLM_WORKER_STARTUP_HOOKS
+              value: audit:install
+            - name: AUDIT_LOG_CONTENT
+              value: "false"
+            - name: AUDIT_AZURE_POLICIES
+              value: "{}"
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          volumeMounts:
+            - {name: config, mountPath: /app/config, readOnly: true}
+            - {name: tls, mountPath: /app/tls, readOnly: true}
+          startupProbe:
+            httpGet: {path: /health/liveness, port: https, scheme: HTTPS}
+            failureThreshold: 60
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /health/readiness, port: https, scheme: HTTPS}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health/liveness, port: https, scheme: HTTPS}
+            periodSeconds: 20
+            timeoutSeconds: 5
+      volumes:
+        - name: config
+          configMap: {name: correlation-10827-config}
+        - name: tls
+          secret: {secretName: litellm-tls}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: correlation-10827
+spec:
+  selector: {app: correlation-10827}
+  ports:
+    - {name: https, port: 4000, targetPort: https}

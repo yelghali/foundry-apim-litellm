@@ -19,7 +19,7 @@ _CAPTURE_OWNER = _CaptureOwner.framework
 
 
 def install_request_capture():
-    """Capture original ASGI bytes before v1.110.2 enriches its body snapshot."""
+    """Capture original ASGI bytes before v1.108.27 enriches its body snapshot."""
     global _CAPTURE_OWNER
     setup = importlib.import_module("litellm.proxy.litellm_pre_call_utils")
     original = setup.add_litellm_data_to_request
@@ -70,7 +70,7 @@ def registered_mcp_tool(value):
         return True
     if not isinstance(target, str) or not target.startswith("litellm_proxy/"):
         return False
-    from litellm.proxy.mcp_server.mcp_server_manager import global_mcp_server_manager
+    from litellm.proxy._experimental.mcp_server.mcp_server_manager import global_mcp_server_manager
 
     server = global_mcp_server_manager.get_mcp_server_by_name("blob")
     if server is None:
@@ -154,7 +154,7 @@ def install_mcp_env_resolution():
     os.environ references. Resolve only the registry URL and OAuth fields in a
     copy, leaving the published config and native authentication untouched.
     """
-    from litellm.proxy.mcp_server.mcp_server_manager import global_mcp_server_manager
+    from litellm.proxy._experimental.mcp_server.mcp_server_manager import global_mcp_server_manager
 
     manager = global_mcp_server_manager
     if getattr(manager, "_scenario_env_resolution", False):

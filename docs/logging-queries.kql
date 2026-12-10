@@ -11,7 +11,8 @@ ContainerLogV2
 | extend audit = parse_json(tostring(LogMessage))
 | where tostring(audit.schema) == "gateway.audit.v1"
 | project TimeGenerated, PodNamespace, PodName,
-          gateway_request_id=tostring(audit.gateway_request_id),
+          litellm_call_id=tostring(audit.litellm_call_id),
+          gateway_request_id=coalesce(tostring(audit.correlation_id), tostring(audit.gateway_request_id)),
           backend_request_id=tostring(audit.backend_request_id),
           client_request_id=tostring(audit.client_request_id),
           status_code=toint(audit.status_code), outcome=tostring(audit.outcome),
@@ -28,7 +29,8 @@ ContainerLogV2
 | where toint(audit.status_code) >= 400
     or tostring(audit.outcome) contains "filter"
     or tostring(audit.content_filter.finish_reason) == "content_filter"
-| project TimeGenerated, gateway_request_id=tostring(audit.gateway_request_id),
+| project TimeGenerated, litellm_call_id=tostring(audit.litellm_call_id),
+          gateway_request_id=coalesce(tostring(audit.correlation_id), tostring(audit.gateway_request_id)),
           backend_request_id=tostring(audit.backend_request_id),
           client_request_id=tostring(audit.client_request_id),
           status_code=toint(audit.status_code), outcome=tostring(audit.outcome),
@@ -69,7 +71,8 @@ let gateway =
     | extend audit = parse_json(tostring(LogMessage))
     | where tostring(audit.schema) == "gateway.audit.v1"
     | project gateway_time=TimeGenerated,
-              gateway_request_id=tostring(audit.gateway_request_id),
+              litellm_call_id=tostring(audit.litellm_call_id),
+              gateway_request_id=coalesce(tostring(audit.correlation_id), tostring(audit.gateway_request_id)),
               client_request_id=tostring(audit.client_request_id),
               backend_request_id=tostring(audit.backend_request_id),
               gateway_status=toint(audit.status_code),
@@ -81,7 +84,7 @@ AzureDiagnostics
 | where Category in ("RequestResponse", "Audit", "AzureOpenAIRequestUsage")
 | join kind=inner gateway on $left.CorrelationId == $right.backend_request_id
 | project gateway_time, native_time=TimeGenerated, Category,
-          gateway_request_id, client_request_id, backend_request_id,
+          litellm_call_id, gateway_request_id, client_request_id, backend_request_id,
           gateway_status, native_result_signature=ResultSignature, outcome, caller, content_filter
 | order by gateway_time desc
 

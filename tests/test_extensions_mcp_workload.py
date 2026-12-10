@@ -21,7 +21,7 @@ def module(monkeypatch):
     spec = importlib.util.spec_from_file_location("mcp_workload_test", Path(__file__).parents[1] / "extensions" / "mcp_workload.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    monkeypatch.setattr(mod, "version", lambda _: "1.110.2")
+    monkeypatch.setattr(mod, "version", lambda _: "1.108.27")
     monkeypatch.setattr(mod.atexit, "register", lambda _: None)
     return mod
 
@@ -57,7 +57,7 @@ def test_install_scopes_auth_to_fixed_mcp_client_and_leaves_delegated_native(mod
         def __init__(self, server_url="", auth_value=None, resolved_auth=None, auth_type=None, auth_header_name=None):
             calls.append((server_url, auth_value, resolved_auth))
 
-    monkeypatch.setitem(sys.modules, "litellm.mcp_client.client", SimpleNamespace(MCPClient=Client))
+    monkeypatch.setitem(sys.modules, "litellm.experimental_mcp_client.client", SimpleNamespace(MCPClient=Client))
     auth = object()
     auth_scopes = []
 
@@ -142,7 +142,7 @@ def test_install_rejects_non_contract_iq_url(module, monkeypatch, target):
         def __init__(self, server_url="", resolved_auth=None):
             pass
 
-    monkeypatch.setitem(sys.modules, "litellm.mcp_client.client", SimpleNamespace(MCPClient=Client))
+    monkeypatch.setitem(sys.modules, "litellm.experimental_mcp_client.client", SimpleNamespace(MCPClient=Client))
     monkeypatch.setattr(module, "required", lambda _: target)
     with pytest.raises(ValueError, match="exact Azure AI Search"):
         module.install()

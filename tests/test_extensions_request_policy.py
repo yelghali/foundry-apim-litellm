@@ -133,7 +133,7 @@ def test_registered_backend_policy_keeps_authorization_and_router_parameters(mon
 ])
 def test_model_playground_can_use_registered_mcp_tools(monkeypatch, target):
     monkeypatch.setitem(sys.modules, "litellm.integrations.custom_logger", SimpleNamespace(CustomLogger=object))
-    monkeypatch.setitem(sys.modules, "litellm.proxy.mcp_server.mcp_server_manager", SimpleNamespace(
+    monkeypatch.setitem(sys.modules, "litellm.proxy._experimental.mcp_server.mcp_server_manager", SimpleNamespace(
         global_mcp_server_manager=SimpleNamespace(
             get_mcp_server_by_name=lambda name: SimpleNamespace(server_id="blob-id") if name == "blob" else None,
         ),
@@ -158,7 +158,7 @@ def test_model_playground_can_use_registered_mcp_tools(monkeypatch, target):
 ])
 def test_registered_mcp_support_does_not_allow_backend_or_credential_overrides(monkeypatch, tool):
     monkeypatch.setitem(sys.modules, "litellm.integrations.custom_logger", SimpleNamespace(CustomLogger=object))
-    monkeypatch.setitem(sys.modules, "litellm.proxy.mcp_server.mcp_server_manager", SimpleNamespace(
+    monkeypatch.setitem(sys.modules, "litellm.proxy._experimental.mcp_server.mcp_server_manager", SimpleNamespace(
         global_mcp_server_manager=SimpleNamespace(
             get_mcp_server_by_name=lambda name: SimpleNamespace(server_id="blob-id") if name == "blob" else None,
         ),
@@ -176,7 +176,7 @@ def test_native_mcp_yaml_credentials_resolve_without_mutating_published_config(m
                         SimpleNamespace(CustomLogger=object))
     native_loader = AsyncMock()
     manager = SimpleNamespace(load_servers_from_config=native_loader)
-    monkeypatch.setitem(sys.modules, "litellm.proxy.mcp_server.mcp_server_manager",
+    monkeypatch.setitem(sys.modules, "litellm.proxy._experimental.mcp_server.mcp_server_manager",
                         SimpleNamespace(global_mcp_server_manager=manager))
     monkeypatch.setenv("OBO_CLIENT_ID", "client-id")
     monkeypatch.setenv("OBO_CLIENT_SECRET", "test-secret")
@@ -284,7 +284,7 @@ def test_capture_passes_synthetic_mcp_request_without_receive_unchanged(monkeypa
 def test_startup_hook_then_dynamic_callback_import_shares_capture_owner(monkeypatch, request_setup):
     monkeypatch.setitem(sys.modules, "litellm.integrations.custom_logger",
                         SimpleNamespace(CustomLogger=object))
-    monkeypatch.setitem(sys.modules, "litellm.proxy.mcp_server.mcp_server_manager",
+    monkeypatch.setitem(sys.modules, "litellm.proxy._experimental.mcp_server.mcp_server_manager",
                         SimpleNamespace(global_mcp_server_manager=SimpleNamespace(
                             load_servers_from_config=AsyncMock())))
     monkeypatch.setenv("MODEL_ALIAS", "enterprise-chat")
