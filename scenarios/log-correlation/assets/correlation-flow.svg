@@ -1,53 +1,82 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="520" viewBox="0 0 1280 520" role="img" aria-labelledby="title desc">
-  <title id="title">LiteLLM correlation flow</title>
-  <desc id="desc">Developer calls LiteLLM, Foundry returns IDs and filter outcomes, audit hook persists metadata, operator queries native logs.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="920" viewBox="0 0 1440 920" style="max-width:100%;height:auto" role="img" aria-labelledby="title desc">
+  <title id="title">LiteLLM inference and native log-query flows are separate</title>
+  <desc id="desc">The client calls LiteLLM, which calls the Azure model and returns its response to the client. A custom audit extension enriches metadata. Native LiteLLM asynchronously writes SpendLogs to PostgreSQL. The operator separately queries LiteLLM's private log API, which reads PostgreSQL. The model never responds directly to the operator.</desc>
   <defs>
-    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto-start-reverse">
-      <path d="M0,0 L12,6 L0,12 z" fill="#0078D4"/>
-    </marker>
-    <style>
-      .title{font:700 28px Segoe UI,Arial,sans-serif;fill:#1e1e1e}
-      .subtitle{font:500 15px Segoe UI,Arial,sans-serif;fill:#323130}
-      .h{font:600 16px Segoe UI,Arial,sans-serif;fill:#1e1e1e}
-      .b{font:500 14px Segoe UI,Arial,sans-serif;fill:#323130}
-    </style>
+    <marker id="blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse"><path d="M1 1L8 5L1 9" fill="none" stroke="#0078d4" stroke-width="2"/></marker>
+    <marker id="green" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse"><path d="M1 1L8 5L1 9" fill="none" stroke="#107c10" stroke-width="2"/></marker>
   </defs>
-  <rect x="0" y="0" width="1280" height="520" fill="#f3f2f1"/>
-  <text x="40" y="46" class="title">Correlation flow: request → response → native log evidence</text>
-  <text x="40" y="74" class="subtitle">LiteLLM 1.108.27 + Foundry model + native /spend/logs/v2</text>
+  <style>
+    text {font-family:"Segoe UI",Arial,Helvetica,sans-serif;fill:#000000}
+    .arrow {fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+    .blue {stroke:#0078d4;marker-end:url(#blue)}
+    .green {stroke:#107c10;marker-end:url(#green)}
+  </style>
+  <rect width="1440" height="920" fill="#ffffff"/>
+  <text id="heading" x="48" y="58" font-size="30" font-weight="700">Two flows: inference now, log inspection afterward</text>
+  <text id="subtitle" x="48" y="94" font-size="17">LiteLLM 1.108.27 | model-only correlation scenario | operator never queries the model for SpendLogs</text>
+  <text id="inference-label" x="48" y="140" font-size="15" font-weight="700">INFERENCE / RESPONSE</text>
 
-  <rect x="40" y="120" width="220" height="240" rx="14" fill="#CFE4FA" stroke="#0078D4" stroke-width="2"/>
-  <text x="60" y="158" class="h">Client</text>
-  <text x="60" y="188" class="b">Developer/app</text>
-  <text x="60" y="212" class="b">uses virtual key</text>
-  <text x="60" y="236" class="b">no custom header</text>
+  <g id="client-group">
+    <rect id="client" x="48" y="170" width="260" height="230" rx="14" fill="#cfe4fa" stroke="#0078d4" stroke-width="1.5"/>
+    <text id="client-title" x="68" y="205" font-size="22" font-weight="700">Client / developer app</text>
+    <text id="client-line1" x="68" y="241" font-size="14">Restricted virtual key</text>
+    <text id="client-line2" x="68" y="267" font-size="14">Chat Completions or Responses</text>
+    <text id="client-line3" x="68" y="322" font-size="14">Receives model result / error</text>
+    <text id="client-line4" x="68" y="348" font-size="14">and gateway trace header</text>
+    <text id="client-line5" x="68" y="378" font-size="13">No custom correlation header needed</text>
+  </g>
+  <g id="gateway-group">
+    <rect id="gateway" x="458" y="170" width="470" height="230" rx="14" fill="#dff6dd" stroke="#107c10" stroke-width="1.5"/>
+    <text id="gateway-title" x="480" y="205" font-size="22" font-weight="700">LiteLLM gateway</text>
+    <text id="gateway-line1" x="480" y="241" font-size="15">Native: key authentication, call ID and model routing</text>
+    <text id="gateway-line2" x="480" y="272" font-size="15">Custom audit.logger: bind authenticated caller + ID</text>
+    <text id="gateway-line3" x="480" y="303" font-size="15">Custom audit:install: observe provider IDs + filters</text>
+    <text id="gateway-line4" x="480" y="342" font-size="15">persist() updates metadata in memory, not SQL.</text>
+    <text id="gateway-line5" x="480" y="375" font-size="14">Native log API: /spend/logs/v2 (private operator access)</text>
+  </g>
+  <g id="model-group">
+    <rect id="model" x="1108" y="170" width="284" height="230" rx="14" fill="#cfe4fa" stroke="#0078d4" stroke-width="1.5"/>
+    <text id="model-title" x="1128" y="205" font-size="22" font-weight="700">Azure model API</text>
+    <text id="model-line1" x="1128" y="245" font-size="14">Receives gateway Azure credential</text>
+    <text id="model-line2" x="1128" y="281" font-size="14">Returns result or filter/error</text>
+    <text id="model-line3" x="1128" y="315" font-size="14">Provider request IDs when present</text>
+    <text id="model-line4" x="1128" y="351" font-size="14">No SpendLogs/operator connection</text>
+  </g>
 
-  <rect x="330" y="100" width="360" height="280" rx="14" fill="#DFF6DD" stroke="#107C10" stroke-width="2"/>
-  <text x="352" y="136" class="h">LiteLLM gateway on AKS</text>
-  <text x="352" y="168" class="b">1) authenticate key_alias</text>
-  <text x="352" y="194" class="b">2) generate litellm_call_id</text>
-  <text x="352" y="220" class="b">3) call Foundry model</text>
-  <text x="352" y="246" class="b">4) audit hook captures IDs + filter result</text>
-  <text x="352" y="272" class="b">5) persist allowlisted gateway_audit</text>
-  <text x="352" y="298" class="b">under metadata.spend_logs_metadata</text>
+  <polyline id="client-request" points="318,237 448,237" class="arrow blue" data-from="client" data-to="gateway"/>
+  <text id="client-request-label" x="328" y="222" font-size="13">1. Inference request</text>
+  <polyline id="client-response" points="448,320 318,320" class="arrow blue" data-from="gateway" data-to="client"/>
+  <text id="client-response-label" x="328" y="349" font-size="13">4. Result / error</text>
+  <polyline id="model-request" points="938,237 1098,237" class="arrow blue" data-from="gateway" data-to="model"/>
+  <text id="model-request-label" x="947" y="222" font-size="13">2. Model request</text>
+  <polyline id="model-response" points="1098,320 938,320" class="arrow blue" data-from="model" data-to="gateway"/>
+  <text id="model-response-label" x="947" y="349" font-size="13">3. Response + IDs</text>
 
-  <rect x="760" y="120" width="240" height="240" rx="14" fill="#E8DAEF" stroke="#5C2D91" stroke-width="2"/>
-  <text x="782" y="158" class="h">Foundry model</text>
-  <text x="782" y="188" class="b">returns completion</text>
-  <text x="782" y="212" class="b">or content filter</text>
-  <text x="782" y="236" class="b">apim-request-id</text>
-  <text x="782" y="260" class="b">x-request-id</text>
-
-  <rect x="1060" y="120" width="190" height="240" rx="14" fill="#FFF4CE" stroke="#F7630C" stroke-width="2"/>
-  <text x="1082" y="158" class="h">Operator</text>
-  <text x="1082" y="188" class="b">query /spend/logs/v2</text>
-  <text x="1082" y="212" class="b">who was blocked</text>
-  <text x="1082" y="236" class="b">why + policy + counts</text>
-
-  <line x1="260" y1="230" x2="330" y2="230" stroke="#0078D4" stroke-width="3" marker-end="url(#arrow)"/>
-  <line x1="690" y1="230" x2="760" y2="230" stroke="#0078D4" stroke-width="3" marker-end="url(#arrow)"/>
-  <line x1="760" y1="290" x2="690" y2="290" stroke="#0078D4" stroke-width="3" marker-end="url(#arrow)"/>
-  <line x1="1000" y1="230" x2="1060" y2="230" stroke="#0078D4" stroke-width="3" marker-end="url(#arrow)"/>
-
-  <text x="516" y="430" class="subtitle">Primary correlation key: litellm_call_id  •  Azure attempt key: apim-request-id</text>
+  <text id="log-label" x="48" y="463" font-size="15" font-weight="700">PERSISTENCE / LATER INSPECTION</text>
+  <g id="database-group">
+    <rect id="database" x="458" y="650" width="470" height="160" rx="14" fill="#dff6dd" stroke="#107c10" stroke-width="1.5"/>
+    <text id="database-title" x="480" y="686" font-size="22" font-weight="700">PostgreSQL - native SpendLogs</text>
+    <text id="database-line1" x="480" y="723" font-size="15">Native LiteLLM writes enriched metadata asynchronously.</text>
+    <text id="database-line2" x="480" y="752" font-size="14">Query after persistence; response is not a durability receipt.</text>
+    <text id="database-line3" x="480" y="784" font-size="14">Requires disable_spend_logs: false and a healthy database.</text>
+  </g>
+  <g id="operator-group">
+    <rect id="operator" x="1058" y="650" width="334" height="160" rx="14" fill="#fff4ce" stroke="#f7630c" stroke-width="1.5"/>
+    <text id="operator-title" x="1080" y="686" font-size="22" font-weight="700">Operator / authorized reader</text>
+    <text id="operator-line1" x="1080" y="723" font-size="14">Authenticates separately to the LiteLLM log API</text>
+    <text id="operator-line2" x="1080" y="752" font-size="14">Queries IDs, caller alias, outcomes and counts</text>
+    <text id="operator-line3" x="1080" y="784" font-size="14">Does not connect to the model for logs</text>
+  </g>
+  <polyline id="write" points="530,410 530,640" class="arrow green" stroke-dasharray="7 5" data-from="gateway" data-to="database"/>
+  <text id="write-label1" x="353" y="548" font-size="13">5. Native async write</text>
+  <text id="write-label2" x="353" y="570" font-size="13">callback-enriched row</text>
+  <polyline id="read" points="680,640 680,410" class="arrow green" data-from="database" data-to="gateway"/>
+  <text id="read-label1" x="696" y="568" font-size="13">7. API reads rows</text>
+  <text id="read-label2" x="696" y="590" font-size="13">from database</text>
+  <polyline id="operator-query" points="1140,640 1140,470 835,470 835,410" class="arrow blue" data-from="operator" data-to="gateway"/>
+  <text id="operator-query-label" x="949" y="450" font-size="13">6. GET /spend/logs/v2</text>
+  <polyline id="operator-result" points="895,410 895,540 1310,540 1310,640" class="arrow blue" data-from="gateway" data-to="operator"/>
+  <text id="operator-result-label" x="1050" y="568" font-size="13">8. Authorized log records</text>
+  <text id="footer1" x="48" y="860" font-size="15">Logical key: litellm_call_id | Azure IDs: named per attempt; apim-request-id is preferred when returned.</text>
+  <text id="footer2" x="48" y="890" font-size="14">Configured policy is an operator annotation, not a provider-confirmed reason. A key alias is not automatically a person.</text>
 </svg>

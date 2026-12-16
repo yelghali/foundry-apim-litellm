@@ -111,6 +111,28 @@ def test_native_workiq_credential_is_selected_per_server_not_from_gateway_author
     assert _server_auth_header_for(blob, scoped, None) is None
 
 
+def test_correlation_scenario_disables_inherited_native_prompt_storage(monkeypatch):
+    pinned_runtime()
+    from pathlib import Path
+
+    import yaml
+    from litellm.proxy import proxy_server
+    from litellm.proxy.spend_tracking.spend_tracking_utils import (
+        should_store_prompts_and_responses_in_spend_logs,
+    )
+
+    root = Path(__file__).parents[1] / "scenarios" / "log-correlation"
+    config = yaml.safe_load((root / "litellm-config.yaml").read_text())
+    deployment = next(doc for doc in yaml.safe_load_all((root / "deployment.yaml").read_text())
+                      if doc["kind"] == "Deployment")
+    monkeypatch.setattr(proxy_server, "general_settings", config["general_settings"])
+    monkeypatch.setenv("STORE_PROMPTS_IN_SPEND_LOGS", "true")
+    assert should_store_prompts_and_responses_in_spend_logs()
+    for entry in deployment["spec"]["template"]["spec"]["containers"][0]["env"]:
+        monkeypatch.setenv(entry["name"], entry["value"])
+    assert not should_store_prompts_and_responses_in_spend_logs()
+
+
 def test_native_extension_hooks_install_on_the_pinned_runtime(monkeypatch):
     pinned_runtime()
     import importlib.util

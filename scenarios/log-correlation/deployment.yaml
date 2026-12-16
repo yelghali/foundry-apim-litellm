@@ -27,6 +27,8 @@ spec:
               value: audit:install
             - name: AUDIT_LOG_CONTENT
               value: "false"
+            - name: STORE_PROMPTS_IN_SPEND_LOGS
+              value: "false"
             - name: AUDIT_AZURE_POLICIES
               value: "{}"
           resources:
