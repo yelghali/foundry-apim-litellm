@@ -16,7 +16,7 @@ Azure infrastructure and model calls are billable.
 | 4. Delegated credential/platform | [Credential and user login](../lifecycle/README.md#delegated-credential-after-shared-platform) | Credential stored in private Key Vault, user profile bootstrapped, actual user authorization |
 | 5. IQ and agents | [azd](../agents/README.md) | Required `predeploy` seeds Blob, runs the indexer and prepares IQ source/KB; hosted/prompt versions and runtime permissions |
 | 6. Gateway registration | [Lifecycle](../lifecycle/registration/README.md) | Explicit agent URLs registered; rolled-out gateways; restricted consumer keys |
-| 7. End-to-end tests | [Consumers](consumers.md) and [Foundry IQ](foundry-iq.md) | Model, Blob/identity, indexed IQ evidence/grounded answer, both Responses endpoints, blocking and async A2A |
+| 7. End-to-end tests | [Workshop validation](../workshop.md#validate-and-troubleshoot) | Model, Blob/identity, indexed IQ evidence/grounded answer, both Responses endpoints, blocking and async A2A |
 
 Entra app registration precedes infrastructure: APIM requires its own gateway
 API audience, and MCP requires its resource app ID. Service callers request
@@ -93,7 +93,8 @@ agent URLs. Do not copy the validation deployment's identifiers or secret
 values. Each consumer example can be copied independently with its requirements;
 it requires no deployment scripts, Azure SDK, token cache or Kubernetes client.
 
-See the [validation receipt](validation.md) for measured coverage and limitations.
+Use the [workshop validation exercise](../workshop.md#validate-and-troubleshoot)
+to verify your deployment and review known limits.
 
 ## Additional scenario: document-permission-aware IQ
 
@@ -106,7 +107,7 @@ No new confidential-client secret is needed for this explicit user-proof flow.
 
 ## Logging and request correlation
 
-Follow [logging and customer correlation](logging.md) for the standard
+Follow [logging and customer correlation](../scenarios/log-correlation/README.md) for the standard
 metadata-only audit stream and Azure collection. Prompt/response text is not
 silently enabled: use the isolated synthetic validation fixture to verify
 content capture and real provider filtering. Keep the approved metadata-only

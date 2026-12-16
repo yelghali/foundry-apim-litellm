@@ -23,7 +23,7 @@ azd -C agents hooks run predeploy
 ```
 
 This is the standard demo lifecycle, not an optional command or feature flag.
-The [IQ guide](../docs/foundry-iq.md) explains the index, KB, identity boundaries,
+The [IQ guide](../workshop.md#query-foundry-iq) explains the index, KB, identity boundaries,
 registration and separate consumer.
 
 ## Build a new hosted image

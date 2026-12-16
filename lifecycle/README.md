@@ -3,7 +3,7 @@
 This directory does not create VNets, AKS, Foundry, PostgreSQL or images.
 Entra application registration is an early prerequisite for platform settings.
 Agent publication/registration and consumer keys are later operations.
-The standard deployment also runs [Foundry IQ preparation](../docs/foundry-iq.md)
+The standard deployment also runs [Foundry IQ preparation](../workshop.md#query-foundry-iq)
 through the visible azd `predeploy` hook. It owns sample ingestion and the Search
 data-plane definitions, not Terraform infrastructure. Agent registration and
 consumer-key issuance must preserve/grant the `foundry_iq` MCP registration

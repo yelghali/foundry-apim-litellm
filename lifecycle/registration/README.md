@@ -137,7 +137,7 @@ settings to the exact provisioned Search knowledge-base MCP URL, including its
 `api-version` query. The standard deployment provisions this knowledge base;
 there is no feature toggle or separate optional MCP wrapper.
 
-LiteLLM 1.110.2 rejects hyphens in configuration server keys. The native key is
+LiteLLM 1.108.27 rejects hyphens in configuration server keys. The native key is
 therefore `foundry_iq`, with pinned native `server_id: foundry-iq` and display
 metadata `server_name: foundry-iq`. The alias remains `iq`; no name-validation
 override is installed.
@@ -190,7 +190,7 @@ All native registries also include the fixed `workiq` MCP server at
 `/workiq/mcp`, with only `ask` exposed and `allow_all_keys: false`.
 Existing consumer keys are unchanged. Issue a new key with `--include-workiq`
 and supply a separate delegated WorkIQ user token using native per-server
-credential forwarding. See [WorkIQ setup and authentication](../../docs/workiq.md)
+credential forwarding. See [WorkIQ setup and authentication](../../workshop.md#query-microsoft-365-workiq)
 for tenant billing prerequisites and measured live-test limitations.
 
 For the narrower browser IQ demo, `--models-and-tools-only` issues only the

@@ -1,6 +1,6 @@
 # Native Kubernetes platform
 
-LiteLLM is pinned to **1.110.2**. There is no manifest renderer, auth sidecar,
+LiteLLM is pinned to **1.108.27**. There is no manifest renderer, auth sidecar,
 PostgreSQL pod, public gateway, or agent provisioning at startup. Terraform owns
 the AKS/Foundry networks, private managed PostgreSQL, identities, RBAC, ACR, DNS,
 APIM and reserved internal IP addresses. This directory owns Kubernetes only.
@@ -17,12 +17,12 @@ Every standard profile also registers the required Foundry IQ KB. Its
 `FOUNDRY_IQ_MCP_URL` is the exact Terraform-exported private Search KB endpoint,
 including the API-version query. IQ uses that profile's gateway workload
 identity and Search reader role; the delegated profile does not perform Search
-user OBO. See [IQ setup and consumption](foundry-iq.md).
+user OBO. See [IQ setup and consumption](../workshop.md#query-foundry-iq).
 The separate [ACL route](foundry-iq-acl.md) adds native document permission
 evaluation using a delegated Search user proof while retaining workload
 identity for the gateway's own Search authorization.
 
-The separate [WorkIQ route](workiq.md) registers the hosted Microsoft 365 MCP
+The separate [WorkIQ route](../workshop.md#query-microsoft-365-workiq) registers the hosted Microsoft 365 MCP
 endpoint with no stored user credential. Its keys require an explicit WorkIQ
 grant and requests supply a separate delegated user bearer. Allow public HTTPS
 egress from the gateway to `workiq.svc.cloud.microsoft`; unlike Search/Blob,
@@ -375,65 +375,9 @@ before enabling that caller, rather than silently relaxing client TLS.
 
 ## MCP authentication flows
 
-The gateway caller token and the LiteLLM virtual key are separate from backend
-MCP authentication. APIM validates the former; LiteLLM checks the latter's route
-and MCP object grants. Neither automatically grants access to the backend's
-data. The table below describes the **deployed configuration**, not every
-authentication feature available in LiteLLM.
-
-| Backend / profile | Identity and token received by MCP | Who obtains the backend token? | Native versus custom integration | Data permission boundary |
-|---|---|---|---|---|
-| FastMCP Blob: shared / dedicated | Gateway managed identity; app-only token for our MCP app | Azure Identity exchanges the pod's federated service-account assertion for an MCP-audience token | **Custom workload-token hook** attaches and renews the bearer; standard Azure Identity performs OAuth. FastMCP uses our `TokenVerifier` policy. | FastMCP admits the configured gateway client/principal. Blob reads use FastMCP's separate reader identity. |
-| FastMCP Blob: delegated-user | User identity; **new** delegated token for our MCP app with `tools.read` | LiteLLM submits the incoming gateway user assertion and its configured confidential-client credential to Entra OBO | **Native LiteLLM** `oauth2_token_exchange` + `entra_obo`; no custom MCP OBO implementation. FastMCP still uses our verifier policy. | User/client/scope admission at FastMCP. Blob reads still use the server's reader identity, not user Storage permissions. |
-| [Foundry IQ](foundry-iq.md): all profiles | Gateway managed identity; app-only Search token | Azure Identity via AKS Workload Identity; scope `https://search.azure.com/.default` | **Same custom workload-token hook** as service FastMCP, bound to the exact private KB URL; native LiteLLM MCP proxy and native Search KB | Search operation RBAC and the KB's configured corpus; not per-user document ACL enforcement. |
-| [Foundry IQ ACL](foundry-iq-acl.md) | Gateway Search token **plus** delegated Search user proof in `x-ms-query-source-authorization` | Gateway gets its workload token; client separately gets the user proof | Custom workload attachment and proof admission; **native Search** document permission filtering. No gateway OBO exchange. | Search service-operation authorization and native document ACLs are distinct checks. |
-| [WorkIQ](workiq.md): all profiles | Client-supplied delegated WorkIQ user token | Client MSAL authorization-code + PKCE; client handles renewal | **Native LiteLLM per-server bearer forwarding**, selected by `x-mcp-workiq-authorization` and alias `workiq`. Custom client login/header code, not a custom gateway forwarding hook. | WorkIQ user permissions, tenant policy and billing eligibility; gateway does not globally cross-bind the gateway and WorkIQ token principals. |
-
-### FastMCP: service identity versus OBO
-
-![FastMCP authentication: custom workload-token attachment versus native Entra OBO, with a separate Blob reader identity](images/fastmcp-auth.svg)
-
-[Open diagram](images/fastmcp-auth.svg) |
-[Editable Excalidraw source](images/fastmcp-auth.excalidraw)
-
-**OBO stops at FastMCP in this sample.** Both server modes open Blob Storage
-with the server's own `credential()` in
-[the lifespan handler](../extensions/fastmcp_server.py). Seeing the user's
-identity in `whoami` does not mean Blob reads run as that user.
-
-### Why is custom authentication code needed in some paths?
-
-There are two different pieces of custom code:
-
-1. **Gateway-side workload-token attachment.** The pinned LiteLLM v1.110.2
-   bearer-forwarding path attaches an already supplied token; it does not
-   acquire this lab's AKS federated managed-identity token for our MCP audience.
-   The [workload hook](../extensions/mcp_workload.py) connects Azure Identity's
-   `WorkloadIdentityCredential` to the native MCP client's instance-scoped
-   `resolved_auth`. It provides expiry-aware acquisition/renewal, an exact
-   destination check and a redirect guard, without a shared static bearer or
-   client secret. **Foundry IQ needs this hook too**, for Search-audience tokens.
-   This is a gap in the integration used by this pinned lab, not a claim that
-   LiteLLM lacks OAuth or client-credentials support in general.
-2. **FastMCP resource-server validation.** Our API needs an explicit policy:
-   which Entra tenant, audience, clients/principals and delegated scope are
-   accepted. [The FastMCP verifier](../extensions/fastmcp_server.py) uses
-   FastMCP's standard `TokenVerifier` interface and
-   [our shared signed-JWT verifier](../extensions/identity.py). This policy is
-   custom because **we own this API**; it is not an OBO exchange implementation.
-   Microsoft operates the equivalent receiving-service authentication for
-   WorkIQ and Search.
-
-WorkIQ does not need the workload hook because the client has already acquired
-the correctly targeted user token. LiteLLM's native server-specific credential
-mapping is enough to forward it. Delegated FastMCP does not need a custom MCP
-exchange because LiteLLM already implements the configured Entra OBO flow;
-the workload hook deliberately leaves that Blob route alone.
-
-Network placement is separate: running FastMCP privately on AKS is not itself
-the reason for custom OAuth code. Tokens must have the receiving API's audience
-regardless of whether the endpoint is private or public. Forwarding a
-gateway-audience JWT directly to FastMCP is not a substitute for OBO.
+The [workshop authentication page](../workshop.md#understand-authentication)
+is the single reference for the flow comparison, diagrams and why some
+paths need custom code. The table below is the operator activation map.
 
 ## Native versus custom code
 
@@ -469,14 +413,14 @@ All runtime code is self-contained in this checkout's `extensions` directory.
 
 Focused offline checks: `python -m pytest tests/test_extensions*.py -q`.
 Pinned native schema checks skip when the local environment does not contain
-LiteLLM 1.110.2. Verify the actual deployed image, not a local mock:
+LiteLLM 1.108.27. Verify the actual deployed image, not a local mock:
 
 ```powershell
 @'
 from importlib.metadata import version
 from litellm.proxy._types import GenerateKeyRequest
 from litellm.types.mcp_server.mcp_server_manager import MCPServer
-assert version("litellm") == "1.110.2"
+assert version("litellm") == "1.108.27"
 key = GenerateKeyRequest.model_validate({
     "models": ["enterprise-chat"], "allowed_routes": ["/chat/completions", "/v1/chat/completions", "mcp_routes", "agent_routes"],
     "object_permission": {"mcp_servers": ["blob-id"], "agents": ["hosted-id", "prompt-id"]},
@@ -492,7 +436,7 @@ server = MCPServer.model_validate({
     "allow_all_keys": False,
 })
 assert server.token_exchange_profile == "entra_obo" and not server.allow_all_keys
-print("PASS deployed LiteLLM 1.110.2 key permissions and native MCP OBO schema")
+print("PASS deployed LiteLLM 1.108.27 key permissions and native MCP OBO schema")
 '@ | kubectl --kubeconfig .local\kubeconfig -n gateway-shared exec -i deployment/litellm -- /app/.venv/bin/python -
 ```
 

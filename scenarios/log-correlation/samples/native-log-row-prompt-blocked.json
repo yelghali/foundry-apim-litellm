@@ -1,0 +1,21 @@
+{
+  "native_request_id": "579e1c61-b273-4257-bfd9-c00c192954f2",
+  "litellm_call_id": "579e1c61-b273-4257-bfd9-c00c192954f2",
+  "key_alias": "corr10827-dev-a-20261210170440",
+  "outcome": "prompt_blocked",
+  "matched_blocklists": [
+    "corr10827-validation-prompt"
+  ],
+  "policy_error_codes": [
+    "ResponsibleAIPolicyViolation",
+    "content_filter"
+  ],
+  "configured_policy": "corr10827-validation",
+  "backend_request_id": "313da258-bcea-421a-a2fc-f70621d4f906",
+  "azure_request_ids": [
+    {
+      "apim-request-id": "313da258-bcea-421a-a2fc-f70621d4f906",
+      "x-request-id": "unknown/not_recorded"
+    }
+  ]
+}

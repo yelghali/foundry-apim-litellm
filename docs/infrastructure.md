@@ -200,7 +200,7 @@ Azure Monitor collection resources. Pass its exact
 `contract.log_analytics_workspace_id` to the Foundry root as shown above;
 do not confuse the workspace ARM ID with its customer/query GUID.
 Foundry diagnostics use the same explicit destination. See
-[logging deployment, privacy and verified queries](logging.md).
+[logging deployment, privacy and verified queries](../scenarios/log-correlation/README.md).
 The collector ConfigMap belongs in `kube-system`, outside namespace-transformed
 profile overlays. The DCR's strict audit-only ingestion transform is the sink
 boundary during initial AKS bootstrap; this ConfigMap adds collection-side

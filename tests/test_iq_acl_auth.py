@@ -91,15 +91,20 @@ def test_original_scope_admission_not_synthetic_callback_and_no_cached_proof(mod
     acl, _, _ = modules
     admitted = []
 
-    async def original(scope, path):
-        admitted.append(path)
+    async def original(scope):
+        admitted.append(scope["path"])
         return "native-key-and-object-auth"
 
-    server = SimpleNamespace(extract_mcp_auth_context=original)
+    class Handler:
+        process_mcp_request = staticmethod(original)
     synthetic = SimpleNamespace(__globals__={"_SYNTHETIC_REQUEST_EXCLUDED_HEADERS": frozenset()})
     operations = SimpleNamespace(build_synthetic_mcp_request=synthetic)
-    monkeypatch.setitem(sys.modules, "litellm.proxy.mcp_server",
-                        SimpleNamespace(server=server, operations=operations))
+    monkeypatch.setitem(sys.modules, "litellm.proxy._experimental.mcp_server",
+                        SimpleNamespace(operations=operations))
+    monkeypatch.setitem(
+        sys.modules, "litellm.proxy._experimental.mcp_server.auth.user_api_key_auth_mcp",
+        SimpleNamespace(MCPRequestHandler=Handler),
+    )
 
     class Verifier:
         async def verify_async(self, token):
@@ -109,13 +114,15 @@ def test_original_scope_admission_not_synthetic_callback_and_no_cached_proof(mod
     assert acl.SOURCE in synthetic.__globals__["_SYNTHETIC_REQUEST_EXCLUDED_HEADERS"]
 
     async def run():
-        scope = {"headers": [(acl.SOURCE.encode(), b"valid")]}
-        assert await server.extract_mcp_auth_context(scope, "/iq-acl/mcp") == "native-key-and-object-auth"
+        scope = {"path": "/iq-acl/mcp", "headers": [(acl.SOURCE.encode(), b"valid")]}
+        assert await Handler.process_mcp_request(scope) == "native-key-and-object-auth"
         with pytest.raises(HTTPException) as error:
-            await server.extract_mcp_auth_context({"headers": []}, "/iq-acl/mcp")
+            await Handler.process_mcp_request({"headers": [], "path": "/iq-acl/mcp"})
         assert error.value.status_code == 401
         with pytest.raises(HTTPException) as error:
-            await server.extract_mcp_auth_context({"headers": [(acl.ELEVATED.encode(), b"true")]}, "/iq/mcp")
+            await Handler.process_mcp_request({
+                "headers": [(acl.ELEVATED.encode(), b"true")], "path": "/iq/mcp",
+            })
         assert error.value.status_code == 403
     asyncio.run(run())
     assert admitted == ["/iq-acl/mcp"]

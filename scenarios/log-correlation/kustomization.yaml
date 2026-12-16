@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: gateway-shared
+resources:
+  - deployment.yaml
+configMapGenerator:
+  - name: correlation-10827-config
+    files:
+      - config.yaml=litellm-config.yaml
+images:
+  - name: gateway-image
+    newName: REPLACE_PRIVATE_ACR.azurecr.io/gateway
+    newTag: corr10827-final

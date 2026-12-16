@@ -1,0 +1,20 @@
+{
+  "window_utc_inclusive": {
+    "start": "2026-12-10T17:04:40Z",
+    "end": "2026-12-10T17:04:54Z"
+  },
+  "counts_by_outcome": {
+    "success": 6,
+    "prompt_blocked": 2,
+    "completion_filtered": 1
+  },
+  "counts_by_authenticated_key_alias": {
+    "corr10827-dev-a-20261210170440": 5,
+    "corr10827-dev-b-20261210170440": 4
+  },
+  "selected_native_log_rows": 9,
+  "classification_coverage": {
+    "classified_rows": 9,
+    "unknown_rows": 0
+  }
+}

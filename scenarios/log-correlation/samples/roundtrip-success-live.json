@@ -1,0 +1,17 @@
+{
+  "request": {
+    "model": "enterprise-chat",
+    "content": "Reply exactly CORRELATION_SAMPLE_OK"
+  },
+  "response": {
+    "status": 200,
+    "finish_reason": "stop",
+    "x-gateway-request-id": "e2217e26-ef7e-4b84-9dde-b643c8cd7780"
+  },
+  "log": {
+    "outcome": "success",
+    "key_alias": "corr10827-doc-sample-20261210171858",
+    "backend_request_id": "2acd9f64-52e5-4a85-9bcf-b5d63f92b682",
+    "configured_policy": "corr10827-validation"
+  }
+}

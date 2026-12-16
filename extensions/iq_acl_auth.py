@@ -32,8 +32,8 @@ async def validate(token):
 
 
 def install_admission():
-    from litellm.proxy.mcp_server import server
-    from litellm.proxy.mcp_server import operations
+    from litellm.proxy._experimental.mcp_server import operations
+    from litellm.proxy._experimental.mcp_server.auth.user_api_key_auth_mcp import MCPRequestHandler
 
     # Native normally derives this exclusion from registry extra_headers. Also
     # exclude it before registry loading and on failed/unknown-server requests.
@@ -43,12 +43,13 @@ def install_admission():
         raise RuntimeError("Pinned native MCP logging redaction interface unavailable")
     synthetic[excluded] = synthetic[excluded] | frozenset({SOURCE, ELEVATED})
 
-    original = server.extract_mcp_auth_context
+    original = MCPRequestHandler.process_mcp_request
     if getattr(original, "_iq_acl_admission", False):
         return
 
     @wraps(original)
-    async def extract(scope, path):
+    async def extract(scope):
+        path = scope.get("path", "")
         headers = {}
         for key, value in scope.get("headers", []):
             name = key.decode("latin-1").lower()
@@ -63,10 +64,10 @@ def install_admission():
         acl_selection = any(name in selected for name in ("iq-acl", "foundry_iq_acl"))
         if acl_route or acl_selection:
             await validate(headers.get(SOURCE))
-        return await original(scope, path)
+        return await original(scope)
 
     extract._iq_acl_admission = True
-    server.extract_mcp_auth_context = extract
+    MCPRequestHandler.process_mcp_request = staticmethod(extract)
 
 
 def query_request(request):
