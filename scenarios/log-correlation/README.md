@@ -23,17 +23,15 @@ sections_title:
 
 ## Results summary
 
-| Option | Persisted evidence verified | Blocking and caller information | Main limitation |
-|---|---|---|---|
-| **Direct Azure OpenAI model** | Native `RequestResponse` diagnostics: model, token counts, timing and Azure request ID | The **API response** contains filter details; the diagnostic records tested did not contain bodies or detailed block reasons | Not "no logs." The observed diagnostics cannot explain the blocked prompt. Their `ResultSignature` was `"200"` even for actual HTTP 400 blocks. |
-| **Foundry prompt agent wrapping a model** | Native Application Insights spans with synthetic input/output bodies | Blocked input persisted with `error.type=content_filter`, `blocked=true` and jailbreak detected/filtered | Requires working agent tracing. Adds agent execution/possible tools, latency and cost; not a transparent model proxy. Bodies can contain sensitive data. |
-| **LiteLLM between caller and model** | Native PostgreSQL SpendLogs enriched by **our custom audit extension**, queried through `/spend/logs/v2` | Authenticated key alias, logical call ID, named Azure IDs and provider-returned filter/blocklist reasons | Version-pinned custom code; both activation points below are required. Metadata-only by default; a key alias is not automatically a person. |
+| Option | Persisted evidence verified | Blocking and caller information | Protocols and limits | Main limitation |
+|---|---|---|---|---|
+| **Direct Azure OpenAI model** | Native `RequestResponse` diagnostics: model, token counts, timing and Azure request ID | The **API response** contains filter details; the diagnostic records tested did not contain bodies or detailed block reasons | Direct diagnostic comparison verified with **Chat Completions**. Model Responses is a separate API; calling the underlying model does not invoke an agent. | Not "no logs." The observed diagnostics cannot explain the blocked prompt. Their `ResultSignature` was `"200"` even for actual HTTP 400 blocks. |
+| **Foundry prompt agent wrapping a model** | Native Application Insights spans with synthetic input/output bodies | Blocked input persisted with `error.type=content_filter`, `blocked=true` and jailbreak detected/filtered | **Responses + `agent_reference` verified**. Chat Completions with `model: "demologs"` at the tested project endpoint returned **404**. A Chat Completions facade would need an additional adapter, not configured/tested here. | Requires working agent tracing. Adds agent execution/possible tools, latency and cost; not a transparent model proxy. Bodies can contain sensitive data. |
+| **LiteLLM between caller and model** | Native PostgreSQL SpendLogs enriched by **our custom audit extension**, queried through `/spend/logs/v2` | Authenticated key alias, logical call ID, named Azure IDs and provider-returned filter/blocklist reasons | Model **Chat Completions and Responses**, stream/non-stream verified. This does not certify translating Chat Completions into Foundry agent calls or classifying agent-specific filter responses. | Version-pinned custom code; both activation points below are required. Metadata-only by default; a key alias is not automatically a person. |
 
-**Verified protocols:** direct model Chat Completions; agent **Responses API
-with `agent_reference`**; LiteLLM model Chat Completions and Responses,
-including streaming. Calling the tested agent as `model: "demologs"` at the
-project's `/openai/chat/completions` returned **404**. A `chat` span inside
-an agent trace does not mean the client used Chat Completions.
+A `chat` span inside an agent trace does **not** mean the client used Chat
+Completions. The tested client used Responses; calling the model directly
+would bypass the agent's instructions, tools and execution traces.
 
 ## Correct correlation flow
 
