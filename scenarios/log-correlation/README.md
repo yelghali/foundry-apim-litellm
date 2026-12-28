@@ -292,18 +292,22 @@ sequenceDiagram
     participant C as App or Codex developer
     participant L as LiteLLM
     participant A as Foundry model + Prompt Shields
-    participant O as Operator
+    participant O as Log reader (you or a script)
 
     C->>L: Inference with per-app or per-developer credential
     Note over L: Authenticate caller and assign call ID
     L->>A: x-ms-client-request-id = LiteLLM call ID
     A-->>L: Allow or block, filter details, apim-request-id
     L-->>C: Result or error, x-litellm-call-id
-    Note over L: Save caller, call ID, provider outcome and filter details
+    Note over L: Audit extension adds details; LiteLLM saves the row
 
-    O->>L: GET /spend/logs/v2
+    Note over O: Runs outside LiteLLM, after inference
+    O->>L: GET /spend/logs/v2 with a log-query credential
     L-->>O: Authenticated caller and provider evidence in the same row
 ```
+
+The **log reader** is the operator: you, or a script you run. It calls
+LiteLLM's built-in log API; it is not LiteLLM server code or part of inference.
 
 1. **Who called?** Give each app or developer a separate LiteLLM key and
    map its authenticated `caller.key_alias` to its owner. Codex can send
