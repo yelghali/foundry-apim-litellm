@@ -35,8 +35,7 @@ separately only if you need to verify the matching diagnostic row. An Azure
 `apim-request-id` captured by LiteLLM is from its provider response; do not
 substitute an ID returned by a separate client-facing API Management gateway.
 
-See the [header flow](header-flow.md) for what each hop sends, receives, and
-records, including the two meanings of `x-ms-client-request-id`.
+Follow [one live call from client to Azure and back](#header-flow-for-one-call).
 
 ## Results summary
 
@@ -285,6 +284,41 @@ On **2026-12-28**, the isolated gateway returned **HTTP 200** for all four
 synthetic calls to `enterprise-chat`. These are exact response values; the
 JSON excerpt omits unrelated fields and does not reproduce raw prompts,
 credentials, or the long opaque Responses IDs.
+
+### Header flow for one call
+
+Follow the first Chat Completions call below. Its **LiteLLM call ID** is
+`11678aa0-433c-452a-b56d-bf8b8413f21d`; its **Azure request ID** is
+`b79f676b-a728-497c-8bd0-d883f8bd5460`.
+
+1. **Client → LiteLLM:** `POST /v1/chat/completions` with the inference key
+   in `x-litellm-api-key`. No correlation header is required. This client
+   also sent `x-ms-client-request-id: 7b5c1a9d-fbbe-4c84-bded-5a66cbfae0ca`;
+   LiteLLM recorded it as `client_request_id`, not as the lookup key.
+2. **LiteLLM → Azure model:** LiteLLM generates its own call ID. The
+   [audit transport](../../extensions/audit.py) sets outbound
+   `x-ms-client-request-id` to **that call ID**, not the client's value.
+   This is the configured behavior; the outbound header was not captured
+   on the wire.
+3. **Azure model → LiteLLM:** Azure returns its own `apim-request-id`.
+   LiteLLM records it by name in `gateway_audit.backend_request_ids`.
+   This is the header from the model, not one from a front-door APIM.
+4. **LiteLLM → Client:** The client gets `x-litellm-call-id` and
+   `x-gateway-request-id`. They were equal for this successful call.
+   **Save `x-litellm-call-id`**; on early failures, the gateway header can
+   exist without a matching SpendLogs row.
+5. **Operator → LiteLLM:** With a separate operator credential, call
+   `GET /spend/logs/v2?request_id=<x-litellm-call-id>` with the UTC window
+   below. Match the value to `gateway_audit.litellm_call_id`, **not** to
+   the row's top-level `request_id`. Read `apim-request-id` from that row.
+6. **Operator → Azure Monitor:** In the model resource's Log Analytics
+   workspace, match that `apim-request-id` to
+   `AzureDiagnostics.CorrelationId`. A direct Foundry agent trace uses
+   Application Insights `OperationId` instead; it is not part of this join.
+
+The two lookups work the same when LiteLLM is hosted outside Azure.
+If a lookup is empty just after the call, retry: LiteLLM SpendLogs and Azure
+diagnostics are ingested separately.
 
 | Inference route | Stream | Returned text (assembled from SSE for streams) | Both response IDs: `x-litellm-call-id` and `x-gateway-request-id` | Azure `apim-request-id` in the API row |
 |---|---|---|---|---|
