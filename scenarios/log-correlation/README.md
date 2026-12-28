@@ -21,6 +21,20 @@ sections_title:
 
 # Compare
 
+## Start here: which IDs join which logs?
+
+| From | To | Match |
+|---|---|---|
+| Client's LiteLLM response | LiteLLM `GET /spend/logs/v2` | Response `x-litellm-call-id` → row's `litellm_call_id`. Capture `x-gateway-request-id` separately; it is not the native API lookup key. |
+| LiteLLM log row | Azure model diagnostics (if enabled) | A **named** ID in `azure_request_ids` → the same provider ID in the Azure diagnostic record. For the Azure OpenAI configuration tested here, compare the Azure `apim-request-id` to `AzureDiagnostics.CorrelationId`. |
+| Direct Foundry agent call | Foundry agent traces in Application Insights | Use the agent trace's `OperationId` (`operation_Id` when querying the Application Insights resource). This is a separate trace, not a LiteLLM call ID or an Azure model request ID. |
+
+Use the LiteLLM row for **which key**, **which provider request**, and **what
+the provider reported**. You do not need KQL for that lookup. Query Azure
+separately only if you need to verify the matching diagnostic row. An Azure
+`apim-request-id` captured by LiteLLM is from its provider response; do not
+substitute an ID returned by a separate client-facing API Management gateway.
+
 ## Results summary
 
 | Option | Persisted evidence verified | Blocking and caller information | Protocols and limits | Main limitation |
@@ -70,6 +84,11 @@ enables Foundry agent tracing or exports agent traces to Application Insights.
 
 This isolated AKS scenario pins **LiteLLM 1.108.27**. It is not a standalone
 infrastructure deployment or a drop-in hook for arbitrary LiteLLM versions.
+The [shared gateway config](../../platform/base/litellm-config.yaml) disables
+SpendLogs. On that gateway, a successful API query can return no rows for
+successful calls. Its audit stdout is separate from `/spend/logs/v2`; use the
+isolated scenario to verify database-backed correlation without changing
+logging for shared traffic.
 
 | File | Purpose / values to supply |
 |---|---|
@@ -156,8 +175,9 @@ Content-Type: application/json
 {"model":"enterprise-chat","messages":[{"role":"user","content":"Reply exactly CORRELATION_OK"}],"max_tokens":32}
 ```
 
-No client custom correlation header is needed. Capture the returned
-`x-litellm-call-id` / `x-gateway-request-id`, then allow native persistence.
+No custom correlation header is needed. Capture the response's
+`x-litellm-call-id`, including on a provider error if present. The database
+write is asynchronous; an empty first result is not proof of missing logs.
 Open a private operator tunnel in another terminal:
 
 ```powershell
@@ -171,30 +191,33 @@ Run [the native API query helper](../../examples/query_inference_logs.py):
 $env:LITELLM_ADMIN_URL = "https://localhost:4408"
 $env:LITELLM_CA_CERTIFICATE = (Resolve-Path .local\tls\gateway-shared\tls.crt).Path
 $env:LITELLM_LOG_QUERY_KEY = Read-Host "Scenario log-query credential" -MaskInput
-$end = [DateTime]::UtcNow.AddMinutes(-2)
-$start = $end.AddHours(-1)
+$callId = Read-Host "x-litellm-call-id from the inference response"
+$end = [DateTime]::UtcNow
+$start = $end.AddMinutes(-15)
 try {
   python examples\query_inference_logs.py `
     --start $start.ToString("yyyy-MM-ddTHH:mm:ssZ") `
     --end $end.ToString("yyyy-MM-ddTHH:mm:ssZ") `
-    --key-header x-litellm-api-key --summary
+    --request-id $callId --key-header x-litellm-api-key
   if ($LASTEXITCODE) { throw "Native log query failed" }
 } finally {
   Remove-Item Env:LITELLM_LOG_QUERY_KEY
 }
 ```
 
-Add `--request-id <native-call-id>`, `--key-alias <exact-alias>` or
-`--outcome prompt_blocked` as needed. Use the certificate for your endpoint;
-TLS verification is never disabled. The two-minute delay is an example, not
-an ingestion SLA. Admin/view-only access is required for global counts;
-other credentials see only their authorized scope.
+If the call is not yet visible, retry with a fresh `$end` and a UTC window
+that still includes the call. Confirm the returned `litellm_call_id` equals
+the captured ID; then check `key_alias`, `azure_request_ids` and `outcome`.
+For a batch, omit `--request-id` and add `--summary`; `--key-alias` and
+`--outcome` narrow the results. Use the certificate for your endpoint;
+TLS verification is never disabled. Admin/view-only access is required for
+global counts; other credentials see only their authorized scope.
 
 | Raw audit field / helper output | Interpretation |
 |---|---|
 | `caller.key_alias` / `key_alias` | Authenticated key alias, possibly shared or absent; not caller-supplied body `user` |
 | `litellm_call_id` | Logical LiteLLM call ID; primary bridge to native logs |
-| `backend_request_ids` / `azure_request_ids` | Named IDs per observed HTTP response. Up to 16 maps, with a truncation flag |
+| `backend_request_ids` / `azure_request_ids` | Named IDs per observed HTTP response: `apim-request-id`, `x-request-id`, `request-id`, or `x-ms-request-id`. Up to 16 maps, with a truncation flag |
 | `backend_request_id` | Latest response's first available ID: `apim-request-id`, then `x-request-id`, `request-id`, `x-ms-request-id` |
 | `provider_outcome` / `outcome` | Provider classification, independent of native log `status`; HTTP 200 can be `completion_filtered` |
 | `content_filter`, `error` / projected reason fields | Helper derives `blocked_categories`, `matched_blocklists`, `shield_detections`, `policy_error_codes` |
@@ -208,6 +231,7 @@ other credentials see only their authorized scope.
 
 | Live test | Verified evidence |
 |---|---|
+| **2026-12-28: shared LiteLLM → Azure model** | **3/3** successful client calls matched audit stdout by `litellm_call_id`. All three provider `apim-request-id` values matched Azure `RequestResponse.CorrelationId` in Log Analytics. `/spend/logs/v2` returned **0 rows** for the test window because this deployment has SpendLogs disabled. This verifies the stdout-to-Azure join, not a fresh SpendLogs-to-Azure join. |
 | **2026-12-15: direct model** | Four exact Azure request IDs matched native diagnostics. API success, input block, output filter and benign jailbreak block behaved as expected. Diagnostic rows lacked bodies/detailed filter reasons in this configuration. |
 | **2026-12-15: LiteLLM** | `/spend/logs/v2`: **9 rows / 9 logical calls**, **6 success, 2 prompt-blocked, 1 completion-filtered, 0 unknown**. Two authenticated aliases (5 + 4 rows); Chat/Responses, streaming, provider IDs, blocklist/returned shield evidence, concurrent calls and forged-metadata rejection. Temporary keys revoked. **No KQL used for this correlation check.** |
 | **2026-12-16: user's agent** | `demologsagent/demologagents-proj`, `demologs:2`, connected to `appi-demologsagent-5040`: **three native spans** for a normal and a blocked request, visible after about four minutes. Bodies and jailbreak reason were persisted. Agent configuration was unchanged. |
@@ -242,14 +266,22 @@ Application Insights resource-scoped equivalent: `dependencies`, `timestamp`,
 status alone. Agent tracing setup: [Microsoft guidance](https://learn.microsoft.com/en-us/azure/foundry/observability/how-to/trace-agent-setup)
 and [Entra ingestion requirements](https://learn.microsoft.com/en-us/azure/foundry/observability/how-to/trace-ingestion-entra-authentication).
 
-Direct model diagnostics, in their configured workspace:
+To check the Azure model side, use its configured Log Analytics workspace.
+Replace the placeholder with the **provider** `apim-request-id` from
+`azure_request_ids` and select a time range that covers the call:
 
 ```kusto
 AzureDiagnostics
-| where TimeGenerated between (datetime(2026-12-15T19:49:50Z) .. datetime(2026-12-15T19:50:10Z))
-| where Resource =~ "fagr1130" and Category == "RequestResponse"
-| project TimeGenerated, CorrelationId, ResultSignature, properties_s
+| where Category == "RequestResponse"
+| where CorrelationId =~ "<provider apim-request-id>"
+| project TimeGenerated, Resource, CorrelationId, ResultSignature
 ```
+
+If no row is present, check diagnostic settings, time range and ingestion.
+LiteLLM can record the provider ID without Azure persisting a diagnostic row.
+The historical direct-model check matched Azure IDs to Azure diagnostics;
+the historical LiteLLM check verified the mapping in LiteLLM's API, not a
+same-call join against Azure Monitor.
 
 These are dated results, not promises that telemetry remains within retention
 or that all resources are running. Earlier unsuccessful tracing experiments

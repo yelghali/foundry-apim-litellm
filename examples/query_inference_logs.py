@@ -35,6 +35,7 @@ OUTCOMES = ("success", "prompt_blocked", "completion_filtered", "error", "incomp
 CATEGORIES = ("hate", "sexual", "violence", "self_harm", "jailbreak", "indirect_attack",
               "profanity", "protected_material_code", "protected_material_text")
 UNKNOWN = "unknown/not_recorded"
+PROVIDER_ID_HEADERS = ("apim-request-id", "x-request-id", "request-id", "x-ms-request-id")
 
 
 def utc_time(value):
@@ -110,7 +111,10 @@ def project(row):
     backend_ids = []
     for item in audit.get("backend_request_ids", []) if isinstance(audit.get("backend_request_ids"), list) else []:
         if isinstance(item, dict):
-            backend_ids.append({name: safe_label(item.get(name)) for name in ("apim-request-id", "x-request-id")})
+            ids = {name: safe_label(item.get(name)) for name in PROVIDER_ID_HEADERS}
+            ids = {name: value for name, value in ids.items() if value != UNKNOWN}
+            if ids:
+                backend_ids.append(ids)
     policy = object_value(audit.get("azure_content_filter_policy"))
     error = object_value(audit.get("error"))
     known_codes = {"content_filter", "ResponsibleAIPolicyViolation", "content_policy_violation"}

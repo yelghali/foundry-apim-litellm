@@ -112,6 +112,23 @@ def test_record_counts_do_not_pretend_retry_rows_are_unique_calls(consumer, caps
     assert result["counts_by_outcome"]["success"] == 1
 
 
+def test_query_preserves_named_provider_ids_without_unknown_placeholders(consumer, capsys):
+    module, session = consumer
+    session.get.return_value = response([row(1, backend_request_ids=[
+        {"apim-request-id": "azure-first", "request-id": "azure-second",
+         "unrecognized-header": "not-an-id"},
+        {"x-ms-request-id": "azure-third", "x-request-id": "not a valid ID"},
+        {"x-request-id": "azure-fourth"},
+        {"unrecognized-header": "not-an-id"},
+    ])])
+    module.main(ARGS)
+    assert json.loads(capsys.readouterr().out)["rows"][0]["azure_request_ids"] == [
+        {"apim-request-id": "azure-first", "request-id": "azure-second"},
+        {"x-ms-request-id": "azure-third"},
+        {"x-request-id": "azure-fourth"},
+    ]
+
+
 def test_missing_audit_unknown_filtered_200_and_secrets_never_output(consumer, capsys):
     module, session = consumer
     legacy = row(0)
