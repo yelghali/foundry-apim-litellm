@@ -25,7 +25,7 @@ sections_title:
 
 | From | To | Match |
 |---|---|---|
-| Client's LiteLLM response | LiteLLM `GET /spend/logs/v2` | Response `x-litellm-call-id` → row's `litellm_call_id`. Capture `x-gateway-request-id` separately; it is not the native API lookup key. |
+| Client's LiteLLM response | LiteLLM `GET /spend/logs/v2` | Pass response `x-litellm-call-id` as the **query parameter** `request_id`; confirm it matches `gateway_audit.litellm_call_id` in the row. The row's top-level `request_id` can be a different ID (for example `chatcmpl-…`). |
 | LiteLLM log row | Azure model diagnostics (if enabled) | A **named** ID in `azure_request_ids` → the same provider ID in the Azure diagnostic record. For the Azure OpenAI configuration tested here, compare the Azure `apim-request-id` to `AzureDiagnostics.CorrelationId`. |
 | Direct Foundry agent call | Foundry agent traces in Application Insights | Use the agent trace's `OperationId` (`operation_Id` when querying the Application Insights resource). This is a separate trace, not a LiteLLM call ID or an Azure model request ID. |
 
@@ -155,8 +155,21 @@ kubectl --kubeconfig .local\kubeconfig -n gateway-shared `
 if ($LASTEXITCODE) { throw "Gateway is not ready" }
 ```
 
-The checked-in Deployment is AKS-specific. On-premises adaptation needs its own
-supported Azure credential and model/database connectivity; it was not live-tested.
+### If LiteLLM runs outside Azure
+
+The **log API is the same**. Use the private HTTPS URL of your LiteLLM
+instance, its TLS CA if needed, and an operator credential for that instance.
+PostgreSQL can run anywhere reachable from LiteLLM. To get Azure request IDs
+and filter outcomes, install both audit hooks in a compatible gateway image;
+enabling native SpendLogs alone does not add those fields. Keep prompt storage
+off and restart the workers, then generate fresh traffic. SpendLogs does not
+backfill old calls.
+
+The checked-in Deployment uses AKS workload identity. On another host,
+configure a supported Azure model credential and network access to the Azure
+model endpoint (including private DNS/routing if the model is private).
+Azure diagnostics still land in the **model resource's** Log Analytics
+workspace, not on the LiteLLM host. Non-AKS hosting was not live-tested.
 
 ---
 
@@ -213,6 +226,56 @@ For a batch, omit `--request-id` and add `--summary`; `--key-alias` and
 TLS verification is never disabled. Admin/view-only access is required for
 global counts; other credentials see only their authorized scope.
 
+## Raw API examples
+
+Use the header configured on your gateway: `x-litellm-api-key` in this
+scenario, or `Authorization` if your proxy uses the default. These examples
+assume your endpoint's certificate is already trusted; for a private CA file
+use the helper above instead. Do not send an operator key to inference clients.
+
+```powershell
+# Set LITELLM_ADMIN_URL to the private HTTPS base for YOUR gateway.
+# Set LITELLM_LOG_QUERY_KEY privately to your operator credential.
+$base = $env:LITELLM_ADMIN_URL.TrimEnd('/')
+$headers = @{'x-litellm-api-key' = "Bearer $env:LITELLM_LOG_QUERY_KEY"}
+$end = [DateTime]::UtcNow
+$window = @{
+  start_date = $end.AddMinutes(-15).ToString('yyyy-MM-dd HH:mm:ss')
+  end_date   = $end.ToString('yyyy-MM-dd HH:mm:ss')
+  page = 1
+  page_size = 100
+}
+
+function Show-Correlation($row) {
+  $meta = $row.metadata
+  if ($meta -is [string]) { $meta = $meta | ConvertFrom-Json }
+  $audit = $meta.spend_logs_metadata.gateway_audit
+  [pscustomobject]@{
+    native_request_id = $row.request_id
+    call_id = $audit.litellm_call_id
+    key_alias = $audit.caller.key_alias
+    outcome = $audit.provider_outcome
+    azure_ids = $audit.backend_request_ids
+  }
+}
+
+# 1. Find the row for the response's x-litellm-call-id ($callId).
+$one = Invoke-RestMethod "$base/spend/logs/v2" -Method Get -Headers $headers `
+  -Body ($window + @{request_id = $callId})
+$one.data | ForEach-Object { Show-Correlation $_ } | ConvertTo-Json -Depth 6
+
+# 2. Browse the first page of recent rows.
+$recent = Invoke-RestMethod "$base/spend/logs/v2" -Method Get -Headers $headers `
+  -Body ($window + @{sort_by = 'startTime'; sort_order = 'desc'})
+$recent.data | ForEach-Object { Show-Correlation $_ } | ConvertTo-Json -Depth 6
+```
+
+If a row exists but `call_id` or `azure_ids` is missing, the gateway did not
+record that audit metadata. For exact alias filtering, provider outcomes
+such as `prompt_blocked`, or complete paginated counts, use the helper's
+`--key-alias`, `--outcome` and `--summary` flags. Native `status` is not a
+content-filter verdict.
+
 | Raw audit field / helper output | Interpretation |
 |---|---|
 | `caller.key_alias` / `key_alias` | Authenticated key alias, possibly shared or absent; not caller-supplied body `user` |
@@ -231,6 +294,7 @@ global counts; other credentials see only their authorized scope.
 
 | Live test | Verified evidence |
 |---|---|
+| **2026-12-28: isolated LiteLLM API → Azure model** | **3/3** successful calls matched `/spend/logs/v2` by the response `x-litellm-call-id`; all three appeared in the recent-rows query. Each row recorded the authenticated key alias, provider outcome and Azure `apim-request-id`; all three provider IDs matched Azure `RequestResponse.CorrelationId`. The synthetic prompt/output markers were absent from the returned rows. The temporary model key was revoked. |
 | **2026-12-28: shared LiteLLM → Azure model** | **3/3** successful client calls matched audit stdout by `litellm_call_id`. All three provider `apim-request-id` values matched Azure `RequestResponse.CorrelationId` in Log Analytics. `/spend/logs/v2` returned **0 rows** for the test window because this deployment has SpendLogs disabled. This verifies the stdout-to-Azure join, not a fresh SpendLogs-to-Azure join. |
 | **2026-12-15: direct model** | Four exact Azure request IDs matched native diagnostics. API success, input block, output filter and benign jailbreak block behaved as expected. Diagnostic rows lacked bodies/detailed filter reasons in this configuration. |
 | **2026-12-15: LiteLLM** | `/spend/logs/v2`: **9 rows / 9 logical calls**, **6 success, 2 prompt-blocked, 1 completion-filtered, 0 unknown**. Two authenticated aliases (5 + 4 rows); Chat/Responses, streaming, provider IDs, blocklist/returned shield evidence, concurrent calls and forged-metadata rejection. Temporary keys revoked. **No KQL used for this correlation check.** |
