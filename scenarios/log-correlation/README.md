@@ -289,34 +289,43 @@ credentials, or the long opaque Responses IDs.
 
 ```mermaid
 sequenceDiagram
-    participant C as Client
+    participant C as App or Codex developer
     participant L as LiteLLM
-    participant A as Azure model
+    participant A as Foundry model + Prompt Shields
     participant O as Operator
-    participant M as Azure Monitor
 
-    C->>L: POST /v1/chat/completions
+    C->>L: Inference with per-app or per-developer credential
+    Note over L: Authenticate caller and assign call ID
     L->>A: x-ms-client-request-id = LiteLLM call ID
-    A-->>L: apim-request-id = Azure request ID
-    L-->>C: x-litellm-call-id = LiteLLM call ID
+    A-->>L: Allow or block, filter details, apim-request-id
+    L-->>C: Result or error, x-litellm-call-id
+    Note over L: Save caller, call ID, provider outcome and filter details
 
-    O->>L: GET /spend/logs/v2 with LiteLLM call ID
-    L-->>O: Log row includes Azure apim-request-id
-    O->>M: Find AzureDiagnostics.CorrelationId = apim-request-id
-    M-->>O: Matching Azure model diagnostic
+    O->>L: GET /spend/logs/v2
+    L-->>O: Authenticated caller and provider evidence in the same row
 ```
 
-1. **Find the LiteLLM row.** Save `x-litellm-call-id` from the inference
-   response. With an operator credential, pass it as `request_id` to
-   `/spend/logs/v2` and match `gateway_audit.litellm_call_id`.
-2. **Find the Azure row.** Take the model's `apim-request-id` from
-   `gateway_audit.backend_request_ids` and match `AzureDiagnostics.CorrelationId`.
+1. **Who called?** Give each app or developer a separate LiteLLM key and
+   map its authenticated `caller.key_alias` to its owner. Codex can send
+   that credential in the gateway's auth header, `x-litellm-api-key` here.
+   A shared app key identifies the app, not the human behind it. If the app
+   sends a separate user ID header, a trusted ingress must authenticate the
+   user, strip any client-supplied copy, and inject the verified ID. Mapping
+   such a header into the audit record is **not configured in this lab**.
+2. **Who was blocked by Prompt Shields?** Query `/spend/logs/v2` with an
+   operator credential. In the [helper output](../../examples/query_inference_logs.py),
+   use `--outcome prompt_blocked`, then keep rows with a `shield_detections`
+   entry for `jailbreak` or `indirect_attack` where `filtered` or `blocked`
+   is `true`. Read `key_alias` from those rows. Detection alone, or a generic
+   content-filter error without shield evidence, does not prove a shield block.
+3. **Which request?** `x-litellm-call-id` finds the LiteLLM row;
+   the model's `apim-request-id` matches Azure's `CorrelationId` if you need
+   a second source. These IDs correlate requests, not people.
 
-No custom client header is required. If the client sends `x-ms-client-request-id`,
-LiteLLM records it as `client_request_id`; the
-[audit transport](../../extensions/audit.py) sets the outbound header to the
-LiteLLM call ID instead. If either log is not visible yet, retry after
-ingestion. The lookups work the same when LiteLLM runs outside Azure.
+The flow applies to the Foundry model endpoint, not direct agent traces.
+It works the same when LiteLLM runs outside Azure. The captured calls below
+were successful; the diagram also shows how a provider block is recorded
+when the provider returns the evidence.
 
 | Inference route | Stream | Returned text (assembled from SSE for streams) | Both response IDs: `x-litellm-call-id` and `x-gateway-request-id` | Azure `apim-request-id` in the API row |
 |---|---|---|---|---|
