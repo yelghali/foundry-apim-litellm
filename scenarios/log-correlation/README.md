@@ -35,6 +35,9 @@ separately only if you need to verify the matching diagnostic row. An Azure
 `apim-request-id` captured by LiteLLM is from its provider response; do not
 substitute an ID returned by a separate client-facing API Management gateway.
 
+See the [header flow](header-flow.md) for what each hop sends, receives, and
+records, including the two meanings of `x-ms-client-request-id`.
+
 ## Results summary
 
 | Option | Persisted evidence verified | Blocking and caller information | Protocols and limits | Main limitation |
@@ -275,6 +278,81 @@ record that audit metadata. For exact alias filtering, provider outcomes
 such as `prompt_blocked`, or complete paginated counts, use the helper's
 `--key-alias`, `--outcome` and `--summary` flags. Native `status` is not a
 content-filter verdict.
+
+## Captured live responses
+
+On **2026-12-28**, the isolated gateway returned **HTTP 200** for all four
+synthetic calls to `enterprise-chat`. These are exact response values; the
+JSON excerpt omits unrelated fields and does not reproduce raw prompts,
+credentials, or the long opaque Responses IDs.
+
+| Inference route | Stream | Returned text (assembled from SSE for streams) | Both response IDs: `x-litellm-call-id` and `x-gateway-request-id` | Azure `apim-request-id` in the API row |
+|---|---|---|---|---|
+| `/v1/chat/completions` | No | `DOC_CHAT_OK` | `11678aa0-433c-452a-b56d-bf8b8413f21d` | `b79f676b-a728-497c-8bd0-d883f8bd5460` |
+| `/v1/chat/completions` | Yes | `DOC_CHAT_STREAM_OK` | `28b78aa7-fa0e-4cce-abc3-f44baffd9abf` | `58e09fff-5da5-4970-a785-4dd9978b9c09` |
+| `/v1/responses` | No | `DOC_RESPONSES_OK` | `7efde9be-bdf7-4172-8b2d-c56df1399596` | `e26fac13-c9ad-47ed-96df-f15172e51812` |
+| `/v1/responses` | Yes | `DOC_RESPONSES_STREAM_OK` | `faa998fe-4729-45d4-b77e-7061d67ddc80` | `6148b693-306d-467c-bae9-f9475a4809cb` |
+
+**Exact lookup:** `GET /spend/logs/v2` with `request_id` set to
+`11678aa0-433c-452a-b56d-bf8b8413f21d`, `start_date=2026-12-28 14:35:52`,
+`end_date=2026-12-28 14:36:30` (UTC), `page=1`, and `page_size=100`.
+The first request sent the optional client ID shown below.
+
+```json
+{
+  "total": 1,
+  "total_is_capped": false,
+  "data": [
+    {
+      "request_id": "chatcmpl-F067OWRStujPzelHYg7rMFSE0cfCy",
+      "startTime": "2026-12-28T14:36:02.269+00:00",
+      "status": "success",
+      "metadata": {
+        "spend_logs_metadata": {
+          "gateway_audit": {
+            "litellm_call_id": "11678aa0-433c-452a-b56d-bf8b8413f21d",
+            "correlation_id": "11678aa0-433c-452a-b56d-bf8b8413f21d",
+            "client_request_id": "7b5c1a9d-fbbe-4c84-bded-5a66cbfae0ca",
+            "backend_request_ids": [
+              {
+                "x-request-id": "1e9a2419-1e7e-4ff1-9f60-6117298244f4",
+                "apim-request-id": "b79f676b-a728-497c-8bd0-d883f8bd5460"
+              }
+            ],
+            "provider_status_code": 200,
+            "provider_outcome": "success",
+            "caller": {"key_alias": "corr-doc-713a7544"}
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+**Recent calls:** same window, omit `request_id`, add `sort_by=startTime`
+and `sort_order=desc`. The API returned `total: 4`, `total_is_capped: false`,
+and the four call IDs in the reverse order of the table above. Each exact
+lookup returned one row. All four recorded the same authenticated key alias
+and `provider_outcome: "success"`.
+
+**Azure confirmation:** all four provider `apim-request-id` values matched
+`AzureDiagnostics.CorrelationId` in both `RequestResponse` and
+`AzureOpenAIRequestUsage`. The streaming Chat Completions row appeared later
+than the other `RequestResponse` rows.
+
+**No match:** same window, with
+`request_id=c961c81c-272d-4163-86f9-ae2179382755`. The API still returned
+HTTP 200; these response fields were:
+
+```json
+{"total": 0, "total_is_capped": false, "data": []}
+```
+
+An empty result can also mean the UTC window misses the call or the row
+has not arrived yet. The initial window ended at `14:36:03` and excluded
+the two Responses rows; widening it to `14:36:30` returned both. The
+temporary inference key was revoked after the run.
 
 | Raw audit field / helper output | Interpretation |
 |---|---|
